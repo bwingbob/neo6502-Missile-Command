@@ -85,9 +85,11 @@ dim city.alive(5)
 dim enemy.x(7),enemy.y(7),enemy.vx(7),enemy.vy(7),enemy.rx(7),enemy.ry(7)
 dim enemy.kind(7),enemy.alive(7),enemy.target(7)
 dim enemy.drawnx(7),enemy.drawny(7),enemy.drawnimg(7)
-' Compact active-enemy list plus 40px X zones for broad-phase collision.
-dim enemy.list(7),enemy.zone(7)
-enemy.n = 0
+' 40px X zones hold compact buckets of live enemies.  An ABM only walks the
+' buckets for its own and adjacent zones, instead of scanning every enemy.
+dim enemy.zone(7)
+dim zone.count(7),zone.item(63)
+call Clear.Zones()
 dim abm.x(abm.slots-1),abm.y(abm.slots-1),abm.vx(abm.slots-1),abm.vy(abm.slots-1)
 dim abm.rx(abm.slots-1),abm.ry(abm.slots-1),abm.alive(abm.slots-1)
 dim abm.tx(abm.slots-1),abm.ty(abm.slots-1)
@@ -178,22 +180,38 @@ proc Park.Enemy(n)
     enemy.drawnimg(n) = -1
 endproc
 
+proc Clear.Zones()
+    local z
+    for z = 0 to 7
+        zone.count(z) = 0
+    next
+    enemy.n = 0
+endproc
+
 proc Add.Enemy(n)
-    if enemy.n < 8
-        enemy.list(enemy.n) = n
-        enemy.n = enemy.n + 1
-    endif
+    local z
+    z = enemy.zone(n)
+    zone.item(z*8+zone.count(z)) = n
+    zone.count(z) = zone.count(z) + 1
+    enemy.n = enemy.n + 1
 endproc
 
 proc Remove.Enemy(n)
-    local p
-    for p = 0 to enemy.n-1
-        if enemy.list(p) = n
-            while p < enemy.n-1
-                enemy.list(p) = enemy.list(p+1)
-                p = p + 1
-            wend
-            enemy.n = enemy.n - 1
+    local z,p,q,found
+    found = false
+    z = enemy.zone(n)
+    for p = 0 to zone.count(z)-1
+        if found = false
+            if zone.item(z*8+p) = n
+                if zone.count(z) > 1
+                    for q = p to zone.count(z)-2
+                        zone.item(z*8+q) = zone.item(z*8+q+1)
+                    next
+                endif
+                zone.count(z) = zone.count(z) - 1
+                enemy.n = enemy.n - 1
+                found = true
+            endif
         endif
     next
 endproc
@@ -342,7 +360,7 @@ proc Start.Wave()
         enemy.alive(i) = false
         call Park.Enemy(i)
     next
-    enemy.n = 0
+    call Clear.Zones()
     for i = 0 to abm.slots-1
         abm.alive(i) = false
         call Park.ABM(i)
@@ -593,7 +611,7 @@ proc Dodge.Enemy(n)
 endproc
 
 proc Update.Enemies()
-    local k,n,i,j,dx,dy,d2,img,ix,iy
+    local k,n,i,j,nz,dx,dy,d2,img,ix,iy
 
     if time() >= next.spawn
         call Spawn.Enemy()
@@ -624,7 +642,12 @@ proc Update.Enemies()
                 enemy.x(i) = 316
                 if enemy.vx(i) > 0 then enemy.vx(i) = -enemy.vx(i)
             endif
-            enemy.zone(i) = enemy.x(i)\40
+            nz = enemy.x(i)\40
+            if nz <> enemy.zone(i)
+                call Remove.Enemy(i)
+                enemy.zone(i) = nz
+                call Add.Enemy(i)
+            endif
 
             if exp.active > 0
                 for j = 0 to 9
@@ -735,7 +758,7 @@ endproc
 ' ABMs and explosions
 ' ---------------------------------------------------------------------------
 proc Update.ABMs()
-    local k,n,i,j,e,ez,az,dx,dy,d2,ix,iy
+    local k,n,i,z,zend,p,e,az,dx,dy,d2,ix,iy
 
     ' Skip the whole slot scan when no ABMs are in flight.
     if abm.active > 0
@@ -770,11 +793,19 @@ proc Update.ABMs()
 
             if abm.alive(i)
                 if enemy.n > 0
-                    for j = enemy.n-1 downto 0
-                        if abm.alive(i)
-                            e = enemy.list(j)
-                            ez = enemy.zone(e)
-                            if (ez >= az-1) & (ez <= az+1)
+                    ' Walk only the three nearby buckets.  DO/LOOP is used
+                    ' because EXIT is valid there but not inside FOR.
+                    z = az-1
+                    if z < 0 then z = 0
+                    zend = az+1
+                    if zend > 7 then zend = 7
+                    do
+                        if z > zend then exit
+                        if zone.count(z) > 0
+                            p = 0
+                            do
+                                if p >= zone.count(z) then exit
+                                e = zone.item(z*8+p)
                                 dx = abm.x(i)-enemy.x(e)
                                 if (dx >= -7) & (dx <= 7)
                                     dy = abm.y(i)-enemy.y(e)
@@ -784,11 +815,15 @@ proc Update.ABMs()
                                         abm.alive(i) = false
                                         abm.active = abm.active - 1
                                         call Park.ABM(i)
+                                        z = zend + 1
+                                        exit
                                     endif
                                 endif
-                            endif
+                                p = p + 1
+                            loop
                         endif
-                    next
+                        z = z + 1
+                    loop
                 endif
             endif
 
