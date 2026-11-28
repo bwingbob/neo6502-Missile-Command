@@ -1,0 +1,976 @@
+'
+' Missile Command - Atari 2600 style
+' Sprite-based NeoBasic reconstruction.
+'
+' Controls: arrow keys or mouse move the target.
+'           Z or left mouse button fires an ABM.
+'           ESC quits.
+'
+
+' ---------------------------------------------------------------------------
+' Global state
+' ---------------------------------------------------------------------------
+ink 7,0
+gload "graphics.gfx"
+
+mouse.present = havemouse()
+if mouse.present
+    mouse hide
+endif
+mouse.last.x = -1
+mouse.last.y = -1
+mouse.press = 0
+
+ground.y = 206
+aim.speed = 2
+last.move = time()
+' USB HID scancodes for held-key aiming and firing.
+key.left = 80
+key.right = 79
+key.up = 82
+key.down = 81
+key.fire = 29
+' ABMs are always fast; only incoming missiles scale with the wave.
+abm.speed = 9
+abm.vscale = abm.speed*256
+abm.slots = 8
+abm.active = 0
+aim.x = 160
+aim.y = 110
+aim.drawn.x = -999
+aim.drawn.y = -999
+aim.drawn.img = -1
+score = 0
+wave = 1
+multiplier = 1
+next.bonus.at = 10000
+spare.cities = 0
+fire.was = 0
+frame.end = 0
+game.over = false
+quit.game = false
+base.hit.timer = 0
+exp.active = 0
+' Entity slots are split across alternating frames; sim.turn/turn5 rotate the
+' start slot so a late slot cannot starve.  sim.end caps simulation time so
+' input polling always returns promptly under load.
+sim.parity = 0
+sim.turn = 0
+sim.turn5 = 0
+sim.end = 0
+
+ammo.base = 10
+ammo.reserve = 20
+status.dirty = true
+ammo.drawn = -1
+wave.to.spawn = 0
+smart.to.spawn = 0
+wave.spawned = 0
+wave.resolved = 0
+next.spawn = 0
+
+if exists("HIGS")
+    open input 4,"HIGS"
+    input #4,highscore
+    close 4
+else
+    highscore = 0
+endif
+
+dim city.x(5)
+dim city.alive(5)
+' Positions are integer pixels; velocities are fixed-point 1/256 pixels per
+' frame with separate integer remainders.  Integer collision maths is much
+' cheaper than software floating point on the 6502.
+dim enemy.x(7),enemy.y(7),enemy.vx(7),enemy.vy(7),enemy.rx(7),enemy.ry(7)
+dim enemy.kind(7),enemy.alive(7),enemy.target(7)
+dim enemy.drawnx(7),enemy.drawny(7),enemy.drawnimg(7)
+' Compact active-enemy list plus 40px X zones for broad-phase collision.
+dim enemy.list(7),enemy.zone(7)
+enemy.n = 0
+dim abm.x(abm.slots-1),abm.y(abm.slots-1),abm.vx(abm.slots-1),abm.vy(abm.slots-1)
+dim abm.rx(abm.slots-1),abm.ry(abm.slots-1),abm.alive(abm.slots-1)
+dim abm.tx(abm.slots-1),abm.ty(abm.slots-1)
+dim abm.drawnx(abm.slots-1),abm.drawny(abm.slots-1),abm.drawnimg(abm.slots-1)
+dim exp.x(9),exp.y(9),exp.age(9),exp.alive(9),exp.radius(9),exp.drawn(9)
+dim exp.hit2(9),exp.dodge2(9),exp.hit(9),exp.dodge(9)
+
+city.x(0) = 35
+city.x(1) = 75
+city.x(2) = 115
+city.x(3) = 205
+city.x(4) = 245
+city.x(5) = 285
+
+call Init.Sprites()
+call Show.Title()
+
+if quit.game
+    end
+endif
+
+call Start.Game()
+
+do
+    if quit.game then exit
+    if game.over then exit
+
+    ' Keep the simulation at its existing pace, but poll fire/ESC every 1 cs.
+    frame.end = time() + 2
+
+    do
+        call Poll.Fire()
+        if quit.game then exit
+        if time() >= frame.end then exit
+        wait 1
+    loop
+
+    call Poll.Fire()
+    if quit.game then exit
+    call Read.Movement()
+
+    ' Alternate entity halves, and never spend more than 8 cs simulating.
+    sim.parity = sim.parity ^ 1
+    sim.turn = sim.turn + 1
+    if sim.turn > 3 then sim.turn = 0
+    sim.turn5 = sim.turn5 + 1
+    if sim.turn5 > 4 then sim.turn5 = 0
+    ' Priority matters: ageing explosions and moving ABMs must not be starved
+    ' by the expensive enemy/explosion collision scan.
+    sim.end = time() + 8
+    call Update.Explosions()
+    call Update.ABMs()
+    call Update.Enemies()
+    call Check.Wave.End()
+    call Draw.Frame()
+    call Poll.Fire()
+loop
+
+if score > highscore
+    highscore = score
+    open output 4,"HIGS"
+    print #4,highscore
+    close 4
+endif
+
+call Show.Game.Over()
+end
+
+' ---------------------------------------------------------------------------
+' Sprite setup and parking helpers
+' ---------------------------------------------------------------------------
+proc Init.Sprites()
+    local i
+    sprite clear
+    ' 0 target, 1 base, 2-7 cities, 8-15 ABMs, 16-23 enemies, 24-33 blasts.
+    ' Inactive slots stay hidden; do not park them off-screen as "visible".
+    sprite 0 image $80 anchor 5 to aim.x,aim.y
+    sprite 1 image $82 anchor 5 to 160,204
+    for i = 0 to 5
+        sprite i+2 image $87 anchor 5 to city.x(i),204
+    next
+endproc
+
+proc Park.Enemy(n)
+    sprite 16+n hide
+    enemy.drawnx(n) = -999
+    enemy.drawny(n) = -999
+    enemy.drawnimg(n) = -1
+endproc
+
+proc Add.Enemy(n)
+    if enemy.n < 8
+        enemy.list(enemy.n) = n
+        enemy.n = enemy.n + 1
+    endif
+endproc
+
+proc Remove.Enemy(n)
+    local p
+    for p = 0 to enemy.n-1
+        if enemy.list(p) = n
+            while p < enemy.n-1
+                enemy.list(p) = enemy.list(p+1)
+                p = p + 1
+            wend
+            enemy.n = enemy.n - 1
+        endif
+    next
+endproc
+
+proc Park.ABM(n)
+    sprite 8+n hide
+    abm.drawnx(n) = -999
+    abm.drawny(n) = -999
+    abm.drawnimg(n) = -1
+endproc
+
+proc Park.Explosion(n)
+    sprite 24+n hide
+    exp.drawn(n) = 0
+endproc
+
+' ---------------------------------------------------------------------------
+' Title and wave presentation
+' ---------------------------------------------------------------------------
+proc Show.Title()
+    local dx,dy,press,k$
+
+    cls
+    ink 7,0
+    call Draw.Background()
+
+    do
+        cursor 8,6: print "MISSILE COMMAND"
+        cursor 11,8: print "ATARI 2600"
+        cursor 5,11: print "ARROWS OR MOUSE MOVE"
+        cursor 6,12: print "Z OR CLICK FIRES"
+        cursor 7,15: print "HIGH SCORE ";highscore
+        cursor 6,18: print "PRESS Z OR CLICK"
+
+        sprite 0 image $80 anchor 5 to aim.x,aim.y
+        call Read.Mouse()
+        press = 0
+        if key(key.fire) then press = 1
+        if mouse.press = 1 then press = 1
+        if press = 1 then exit
+
+        k$ = inkey$()
+        if k$ = chr$(27)
+            quit.game = true
+            exit
+        endif
+
+        dx = 0
+        dy = 0
+        if key(key.left) then dx = -1
+        if key(key.right) then dx = 1
+        if key(key.up) then dy = -1
+        if key(key.down) then dy = 1
+        call Move.Aim(dx,dy)
+
+        wait 3
+    loop
+endproc
+
+proc Show.Wave.Intro()
+    local t
+    t = time() + 140
+
+    cls
+    ink 7,0
+    call Draw.Background()
+    cursor 21,10: print "WAVE ";wave
+    cursor 18,12: print "MULTIPLIER X";multiplier
+
+    do
+        if time() >= t then exit
+        wait 3
+    loop
+endproc
+
+proc Show.Wave.Bonus(pts,alive)
+    local t
+    t = time() + 180
+
+    cls
+    ink 7,0
+    call Draw.Background()
+    cursor 18,9: print "WAVE ";wave-1;" CLEARED"
+    cursor 15,11: print "CITIES SAVED ";alive
+    cursor 17,13: print "BONUS ";pts
+    cursor 18,15: print "SCORE ";score
+
+    do
+        if time() >= t then exit
+        wait 3
+    loop
+endproc
+
+proc Show.Game.Over()
+    local k$,press
+
+    cls
+    ink 7,0
+    call Draw.Background()
+    cursor 18,9: print "GAME OVER"
+    cursor 15,12: print "FINAL SCORE ";score
+    cursor 15,14: print "HIGH SCORE ";highscore
+    cursor 14,17: print "PRESS Z OR CLICK"
+
+    do
+        call Read.Mouse()
+        press = 0
+        if key(key.fire) then press = 1
+        if mouse.press = 1 then press = 1
+        if press = 1 then exit
+        k$ = inkey$()
+        if k$ = chr$(27) then exit
+        wait 3
+    loop
+endproc
+
+' ---------------------------------------------------------------------------
+' Game and wave initialisation
+' ---------------------------------------------------------------------------
+proc Start.Game()
+    score = 0
+    wave = 1
+    next.bonus.at = 10000
+    spare.cities = 0
+    game.over = false
+    fire.was = 0
+    call Start.Wave()
+endproc
+
+proc Start.Wave()
+    local i
+
+    multiplier = (wave+1)\2
+    if multiplier > 6 then multiplier = 6
+
+    ammo.base = 10
+    ammo.reserve = 20
+    aim.x = 160
+    aim.y = 110
+    base.hit.timer = 0
+
+    for i = 0 to 5
+        city.alive(i) = true
+    next
+    for i = 0 to 7
+        enemy.alive(i) = false
+        call Park.Enemy(i)
+    next
+    enemy.n = 0
+    for i = 0 to abm.slots-1
+        abm.alive(i) = false
+        call Park.ABM(i)
+    next
+    abm.active = 0
+    exp.active = 0
+    for i = 0 to 9
+        exp.alive(i) = false
+        call Park.Explosion(i)
+    next
+
+    wave.to.spawn = 5 + wave*2
+    if wave.to.spawn > 24 then wave.to.spawn = 24
+    smart.to.spawn = 0
+    if wave >= 7
+        smart.to.spawn = (wave-5)\2
+        if smart.to.spawn > 5 then smart.to.spawn = 5
+    endif
+    wave.spawned = 0
+    wave.resolved = 0
+    next.spawn = time() + 50
+
+    call Show.Wave.Intro()
+    call Begin.Playfield()
+endproc
+
+proc Refresh.Cities()
+    local i
+    for i = 0 to 5
+        if city.alive(i)
+            sprite 2+i image $87 anchor 5 to city.x(i),204
+        else
+            sprite 2+i image $88 anchor 5 to city.x(i),204
+        endif
+    next
+endproc
+
+proc Begin.Playfield()
+    cls
+    ink 7,0
+    call Draw.Background()
+    call Refresh.Cities()
+    sprite 1 image $82 anchor 5 to 160,204
+    sprite 0 image $80 anchor 5 to aim.x,aim.y
+    aim.drawn.x = aim.x
+    aim.drawn.y = aim.y
+    aim.drawn.img = $80
+    status.dirty = true
+    ammo.drawn = -1
+    call Draw.Status()
+    call Draw.Ammo.Dots()
+endproc
+
+' ---------------------------------------------------------------------------
+' Input and firing
+' ---------------------------------------------------------------------------
+proc Read.Mouse()
+    local mx,my,mb,moved
+
+    mouse.press = 0
+    if mouse.present
+        mb = mouse(mx,my)
+        if mb & 1 then mouse.press = 1
+
+        moved = 0
+        if mx <> mouse.last.x then moved = 1
+        if my <> mouse.last.y then moved = 1
+        if moved = 1
+            aim.x = mx
+            aim.y = my
+            mouse.last.x = mx
+            mouse.last.y = my
+            if aim.x < 8 then aim.x = 8
+            if aim.x > 312 then aim.x = 312
+            if aim.y < 8 then aim.y = 8
+            if aim.y > 185 then aim.y = 185
+        endif
+    endif
+endproc
+
+proc Move.Aim(dx,dy)
+    local now,ticks
+
+    ' Pixels per hundredth of a second, capped to avoid jumps after a pause.
+    now = time()
+    ticks = now - last.move
+    if ticks < 0 then ticks = 0
+    if ticks > 10 then ticks = 10
+    last.move = now
+
+    aim.x = aim.x + dx*aim.speed*ticks
+    aim.y = aim.y + dy*aim.speed*ticks
+    if aim.x < 8 then aim.x = 8
+    if aim.x > 312 then aim.x = 312
+    if aim.y < 8 then aim.y = 8
+    if aim.y > 185 then aim.y = 185
+endproc
+
+proc Poll.Fire()
+    local press,k$
+
+    ' Absolute mouse aiming is safe to refresh on every poll.
+    call Read.Mouse()
+    press = 0
+    if key(key.fire) then press = 1
+    if mouse.press = 1 then press = 1
+    if press = 1
+        if fire.was = 0 then call Fire.ABM()
+    endif
+    fire.was = press
+
+    k$ = inkey$()
+    if k$ = chr$(27) then quit.game = true
+endproc
+
+proc Read.Movement()
+    local dx,dy
+
+    ' Held-key state is more responsive than keyboard-emulated joypad axes.
+    dx = 0
+    dy = 0
+    if key(key.left) then dx = -1
+    if key(key.right) then dx = 1
+    if key(key.up) then dy = -1
+    if key(key.down) then dy = 1
+    call Move.Aim(dx,dy)
+endproc
+
+proc Fire.ABM()
+    local i,found,dx,dy,d
+
+    if ammo.base > 0
+        found = false
+        for i = 0 to abm.slots-1
+            if found = false
+                if abm.alive(i) = false
+                    abm.alive(i) = true
+                    abm.active = abm.active + 1
+                    abm.x(i) = 160
+                    abm.y(i) = 196
+                    abm.tx(i) = int(aim.x)
+                    abm.ty(i) = int(aim.y)
+                    dx = abm.tx(i) - 160
+                    dy = abm.ty(i) - 196
+                    d = sqr(dx*dx+dy*dy)
+                    if d < 1 then d = 1
+                    abm.vx(i) = int(dx/d*abm.vscale)
+                    abm.vy(i) = int(dy/d*abm.vscale)
+                    abm.rx(i) = 0
+                    abm.ry(i) = 0
+                    ammo.base = ammo.base - 1
+                    status.dirty = true
+                    if ammo.base = 0
+                        if ammo.reserve >= 10
+                            ammo.base = 10
+                            ammo.reserve = ammo.reserve - 10
+                        endif
+                    endif
+                    found = true
+                endif
+            endif
+        next
+    endif
+endproc
+
+' ---------------------------------------------------------------------------
+' Enemy attack
+' ---------------------------------------------------------------------------
+proc Spawn.Enemy()
+    local i,found,total,kind,t,tx,dx,dy,d,speed
+
+    total = wave.to.spawn + smart.to.spawn
+    if wave.spawned < total
+        found = false
+        for i = 0 to 7
+            if found = false
+                if enemy.alive(i) = false
+                    if wave.spawned < wave.to.spawn
+                        kind = 0
+                    else
+                        if rand(2) = 0
+                            kind = 1
+                        else
+                            kind = 2
+                        endif
+                    endif
+
+                    t = rand(7)
+                    if t < 6
+                        if city.alive(t) = false then t = 6
+                    endif
+
+                    if t < 6
+                        tx = city.x(t)
+                    else
+                        tx = 160
+                    endif
+
+                    enemy.x(i) = rand(320)
+                    enemy.y(i) = -6
+                    enemy.kind(i) = kind
+                    enemy.target(i) = t
+                    dx = tx - enemy.x(i)
+                    dy = ground.y - enemy.y(i)
+                    d = sqr(dx*dx+dy*dy)
+                    if d < 1 then d = 1
+                    speed = int((0.9 + wave*0.12)*256)
+                    if speed > 819 then speed = 819
+                    enemy.vx(i) = int(dx/d*speed)
+                    enemy.vy(i) = int(dy/d*speed)
+                    enemy.rx(i) = 0
+                    enemy.ry(i) = 0
+                    enemy.zone(i) = enemy.x(i)\40
+                    enemy.alive(i) = true
+                    call Add.Enemy(i)
+                    wave.spawned = wave.spawned + 1
+                    found = true
+                endif
+            endif
+        next
+
+        if wave < 10
+            next.spawn = time() + 58 - wave*3
+        else
+            next.spawn = time() + 20
+        endif
+    endif
+endproc
+
+proc Dodge.Enemy(n)
+    local j,dx,dy,d2,turn
+    turn = 0
+    if exp.active > 0
+        for j = 0 to 9
+            if exp.alive(j)
+                dx = enemy.x(n)-exp.x(j)
+                if (dx >= -exp.dodge(j)) & (dx <= exp.dodge(j))
+                    dy = enemy.y(n)-exp.y(j)
+                    d2 = dx*dx+dy*dy
+                    if d2 <= exp.dodge2(j) then turn = 1
+                endif
+            endif
+        next
+    endif
+    if turn = 1
+        enemy.vx(n) = -enemy.vx(n)
+    endif
+endproc
+
+proc Update.Enemies()
+    local k,n,i,j,dx,dy,d2,img,ix,iy
+
+    if time() >= next.spawn
+        call Spawn.Enemy()
+    endif
+
+    k = 0
+    do
+        if k > 3 then exit
+        if time() >= sim.end then exit
+        n = k + sim.turn
+        if n > 3 then n = n - 4
+        i = n*2 + sim.parity
+        if enemy.alive(i)
+            if enemy.kind(i) = 2 then call Dodge.Enemy(i)
+
+            enemy.rx(i) = enemy.rx(i) + enemy.vx(i)
+            enemy.x(i) = enemy.x(i) + enemy.rx(i)\256
+            enemy.rx(i) = enemy.rx(i) - (enemy.rx(i)\256)*256
+            enemy.ry(i) = enemy.ry(i) + enemy.vy(i)
+            enemy.y(i) = enemy.y(i) + enemy.ry(i)\256
+            enemy.ry(i) = enemy.ry(i) - (enemy.ry(i)\256)*256
+
+            if enemy.x(i) < 4
+                enemy.x(i) = 4
+                if enemy.vx(i) < 0 then enemy.vx(i) = -enemy.vx(i)
+            endif
+            if enemy.x(i) > 316
+                enemy.x(i) = 316
+                if enemy.vx(i) > 0 then enemy.vx(i) = -enemy.vx(i)
+            endif
+            enemy.zone(i) = enemy.x(i)\40
+
+            if exp.active > 0
+                for j = 0 to 9
+                    if enemy.alive(i)
+                        if exp.alive(j)
+                            dx = enemy.x(i)-exp.x(j)
+                            if (dx >= -exp.hit(j)) & (dx <= exp.hit(j))
+                                dy = enemy.y(i)-exp.y(j)
+                                d2 = dx*dx+dy*dy
+                                if d2 <= exp.hit2(j) then call Destroy.Enemy(i)
+                            endif
+                        endif
+                    endif
+                next
+            endif
+
+            if enemy.alive(i)
+                if enemy.y(i) >= ground.y then call Impact.Enemy(i)
+            endif
+
+            if enemy.alive(i)
+                img = $84 + enemy.kind(i)
+                ix = enemy.x(i)
+                iy = enemy.y(i)
+                ' Firmware erases and redraws on every sprite update, so skip
+                ' updates while the rounded position and image are unchanged.
+                if img <> enemy.drawnimg(i) | ix <> enemy.drawnx(i) | iy <> enemy.drawny(i)
+                    sprite 16+i image img anchor 5 to ix,iy
+                    enemy.drawnimg(i) = img
+                    enemy.drawnx(i) = ix
+                    enemy.drawny(i) = iy
+                endif
+            endif
+        endif
+        k = k + 1
+    loop
+endproc
+
+proc Destroy.Enemy(n)
+    local pts
+    if enemy.alive(n)
+        enemy.alive(n) = false
+        call Remove.Enemy(n)
+        if enemy.kind(n) = 0
+            pts = 25
+        else
+            pts = 125
+        endif
+        score = score + pts*multiplier
+        status.dirty = true
+        call Award.Bonus.Cities()
+        call Create.Explosion(enemy.x(n),enemy.y(n))
+        wave.resolved = wave.resolved + 1
+        call Park.Enemy(n)
+    endif
+endproc
+
+proc Impact.Enemy(n)
+    local t
+    enemy.alive(n) = false
+    call Remove.Enemy(n)
+    wave.resolved = wave.resolved + 1
+    t = enemy.target(n)
+    if t < 6
+        if city.alive(t) then call Destroy.City(t)
+    else
+        call Hit.Base()
+    endif
+    call Create.Explosion(enemy.x(n),ground.y-4)
+    call Park.Enemy(n)
+endproc
+
+proc Destroy.City(n)
+    city.alive(n) = false
+    sprite 2+n image $88 anchor 5 to city.x(n),204
+    if spare.cities > 0
+        spare.cities = spare.cities - 1
+        status.dirty = true
+        city.alive(n) = true
+        sprite 2+n image $87 anchor 5 to city.x(n),204
+    endif
+    call Check.Cities()
+endproc
+
+proc Hit.Base()
+    ammo.base = 0
+    if ammo.reserve >= 10
+        ammo.base = 10
+        ammo.reserve = ammo.reserve - 10
+    endif
+    status.dirty = true
+    base.hit.timer = 60
+    sprite 1 image $89 anchor 5 to 160,204
+endproc
+
+proc Check.Cities()
+    local i,alive
+    alive = 0
+    for i = 0 to 5
+        if city.alive(i) then alive = alive + 1
+    next
+    if alive = 0
+        if spare.cities = 0 then game.over = true
+    endif
+endproc
+
+' ---------------------------------------------------------------------------
+' ABMs and explosions
+' ---------------------------------------------------------------------------
+proc Update.ABMs()
+    local k,n,i,j,e,ez,az,dx,dy,d2,ix,iy
+
+    ' Skip the whole slot scan when no ABMs are in flight.
+    if abm.active > 0
+    k = 0
+    do
+        if k > 3 then exit
+        if time() >= sim.end then exit
+        n = k + sim.turn
+        if n > 3 then n = n - 4
+        i = n*2 + sim.parity
+        if abm.alive(i)
+            abm.rx(i) = abm.rx(i) + abm.vx(i)
+            abm.x(i) = abm.x(i) + abm.rx(i)\256
+            abm.rx(i) = abm.rx(i) - (abm.rx(i)\256)*256
+            abm.ry(i) = abm.ry(i) + abm.vy(i)
+            abm.y(i) = abm.y(i) + abm.ry(i)\256
+            abm.ry(i) = abm.ry(i) - (abm.ry(i)\256)*256
+
+            ' Broad phase: only same or adjacent 40px X zones can collide.
+            az = abm.x(i)\40
+            if az < 0 then az = 0
+            if az > 7 then az = 7
+
+            dx = abm.x(i)-abm.tx(i)
+            dy = abm.y(i)-abm.ty(i)
+            if dx*dx+dy*dy <= 36
+                call Create.Explosion(abm.x(i),abm.y(i))
+                abm.alive(i) = false
+                abm.active = abm.active - 1
+                call Park.ABM(i)
+            endif
+
+            if abm.alive(i)
+                if enemy.n > 0
+                    for j = enemy.n-1 downto 0
+                        if abm.alive(i)
+                            e = enemy.list(j)
+                            ez = enemy.zone(e)
+                            if (ez >= az-1) & (ez <= az+1)
+                                dx = abm.x(i)-enemy.x(e)
+                                if (dx >= -7) & (dx <= 7)
+                                    dy = abm.y(i)-enemy.y(e)
+                                    d2 = dx*dx+dy*dy
+                                    if d2 <= 49
+                                        call Destroy.Enemy(e)
+                                        abm.alive(i) = false
+                                        abm.active = abm.active - 1
+                                        call Park.ABM(i)
+                                    endif
+                                endif
+                            endif
+                        endif
+                    next
+                endif
+            endif
+
+            if abm.alive(i)
+                ix = abm.x(i)
+                iy = abm.y(i)
+                if ix <> abm.drawnx(i) | iy <> abm.drawny(i) | abm.drawnimg(i) <> $83
+                    sprite 8+i image $83 anchor 5 to ix,iy
+                    abm.drawnx(i) = ix
+                    abm.drawny(i) = iy
+                    abm.drawnimg(i) = $83
+                endif
+            endif
+        endif
+        k = k + 1
+    loop
+    endif
+endproc
+
+proc Create.Explosion(x,y)
+    local i,found
+    found = false
+    for i = 0 to 9
+        if found = false
+            if exp.alive(i) = false
+                exp.alive(i) = true
+                exp.x(i) = x
+                exp.y(i) = y
+                exp.age(i) = 0
+                exp.radius(i) = 4
+                exp.hit(i) = 7
+                exp.dodge(i) = 14
+                exp.hit2(i) = 49
+                exp.dodge2(i) = 196
+                exp.drawn(i) = 0
+                exp.active = exp.active + 1
+                found = true
+            endif
+        endif
+    next
+endproc
+
+proc Update.Explosions()
+    local k,n,i,img,r
+
+    ' Most frames have no explosions; skip the slot scan entirely then.
+    if exp.active > 0
+    k = 0
+    do
+        if k > 4 then exit
+        if time() >= sim.end then exit
+        n = k + sim.turn5
+        if n > 4 then n = n - 5
+        i = n*2 + sim.parity
+        if exp.alive(i)
+            exp.age(i) = exp.age(i) + 1
+            if exp.age(i) <= 10
+                exp.radius(i) = 4 + exp.age(i)
+            else
+                ' Integer approximation of the old 0.55 decay per frame.
+                exp.radius(i) = 14 - (exp.age(i)-10)*5\9
+                if exp.radius(i) < 1 then exp.radius(i) = 1
+            endif
+
+            ' Precompute collision radii and squares; collision loops are hot.
+            r = exp.radius(i)+3
+            exp.hit(i) = r
+            exp.hit2(i) = r*r
+            r = exp.radius(i)+10
+            exp.dodge(i) = r
+            exp.dodge2(i) = r*r
+
+            if exp.age(i) > 36
+                exp.alive(i) = false
+                exp.active = exp.active - 1
+                call Park.Explosion(i)
+            else
+                ' Compact 16x16 blast frames: a quarter of the sprite-layer
+                ' work of the old 32x32 rings.
+                img = $8a + (exp.age(i)\9)
+                if img > $8d then img = $8d
+                if img <> exp.drawn(i)
+                    sprite 24+i image img anchor 5 to exp.x(i),exp.y(i)
+                    exp.drawn(i) = img
+                endif
+            endif
+        endif
+        k = k + 1
+    loop
+    endif
+
+    if sim.parity = 0
+        if base.hit.timer > 0
+            base.hit.timer = base.hit.timer - 1
+            if base.hit.timer = 0
+                sprite 1 image $82 anchor 5 to 160,204
+            endif
+        endif
+    endif
+endproc
+
+' ---------------------------------------------------------------------------
+' Scoring and wave completion
+' ---------------------------------------------------------------------------
+proc Award.Bonus.Cities()
+    while score >= next.bonus.at
+        spare.cities = spare.cities + 1
+        status.dirty = true
+        next.bonus.at = next.bonus.at + 10000
+    wend
+endproc
+
+proc Check.Wave.End()
+    local total
+    total = wave.to.spawn + smart.to.spawn
+    if wave.spawned >= total
+        if wave.resolved >= total then call End.Wave()
+    endif
+endproc
+
+proc End.Wave()
+    local alive,bonus
+    alive = 0
+    for i = 0 to 5
+        if city.alive(i) then alive = alive + 1
+    next
+    bonus = (ammo.base+ammo.reserve)*5 + alive*100
+    bonus = bonus * multiplier
+    score = score + bonus
+    status.dirty = true
+    call Award.Bonus.Cities()
+    call Show.Wave.Bonus(bonus,alive)
+    wave = wave + 1
+    call Start.Wave()
+endproc
+
+' ---------------------------------------------------------------------------
+' Drawing: the playfield is static; only the HUD and ammo strip change.
+' ---------------------------------------------------------------------------
+proc Draw.Background()
+    rect 0,ground.y ink 4 solid to 319,239
+    line 0,ground.y ink 11 to 319,ground.y
+    line 0,200 ink 9 to 40,196
+    line 40,196 ink 9 to 80,200
+    line 120,200 ink 9 to 160,196
+    line 160,196 ink 9 to 200,200
+    line 240,200 ink 9 to 280,196
+    line 280,196 ink 9 to 319,200
+endproc
+
+proc Draw.Status()
+    rect 0,0 ink 0 solid to 319,19
+    cursor 0,0: print "SCORE ";score
+    cursor 18,0: print "WAVE ";wave;"  X";multiplier
+    cursor 34,0: print "HI ";highscore
+    cursor 0,1: print "ABM ";ammo.base+ammo.reserve;"  BASE ";ammo.base;"  SPARE ";spare.cities
+    status.dirty = false
+endproc
+
+proc Draw.Ammo.Dots()
+    local i
+    rect 144,212 ink 4 solid to 176,216
+    if ammo.base > 0
+        for i = 0 to ammo.base-1
+            plot ink 3 to 146+i*3,214
+        next
+    endif
+    ammo.drawn = ammo.base
+endproc
+
+proc Draw.Frame()
+    local img
+
+    if status.dirty then call Draw.Status()
+    if ammo.base <> ammo.drawn then call Draw.Ammo.Dots()
+
+    img = $80
+    if (time()\20) % 2 = 1 then img = $81
+    if img <> aim.drawn.img | aim.x <> aim.drawn.x | aim.y <> aim.drawn.y
+        sprite 0 image img anchor 5 to aim.x,aim.y
+        aim.drawn.img = img
+        aim.drawn.x = aim.x
+        aim.drawn.y = aim.y
+    endif
+endproc

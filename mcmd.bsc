@@ -1,0 +1,337 @@
+'
+' Missile Command (Atari 2600 version)
+' NeoBasic implementation
+'
+
+cls
+ink 7,4                         ' white on blue
+
+' Game variables
+score = 0
+lives = 3
+level = 1
+game_over = false
+
+' Player ship position and state
+player_x = 160
+player_y = 220
+player_active = true
+
+' Missiles (both player's and enemy's)
+dim missile_x(49)               ' 50 missiles max
+dim missile_y(49)
+dim missile_speed_x(49)
+dim missile_speed_y(49)
+dim missile_type(49)            ' 0=enemy, 1=player
+
+' Buildings (city structures)
+dim building_active(39)
+dim building_x(7)               ' 8 buildings positioned at these x-coordinates
+
+' Initialize building positions
+building_x(0) = 20
+building_x(1) = 60
+building_x(2) = 100
+building_x(3) = 140
+building_x(4) = 180
+building_x(5) = 220
+building_x(6) = 260
+building_x(7) = 300
+
+' Explosion effects
+dim explosion_active(9)
+dim explosion_x(9)
+dim explosion_y(9)
+dim explosion_frame(9)
+
+' Game state
+game_state = 0                  ' 0=title, 1=playing, 2=game over
+
+call init_game()
+
+if game_state = 0
+    call show_title()
+endif
+
+wait 8
+key$ = inkey$()
+
+do
+    if game_over then exit endif
+    
+    wait 4
+    key$ = inkey$()
+    
+    ' Handle input - test keys one at a time: AND/OR cannot combine string comparisons
+    if key$ <> ""
+        ' ESC to quit
+        if key$ = chr$(27) then exit
+        ' Space to fire
+        if key$ = chr$(32) then if player_active then call fire_missile()
+        ' K / M to move (CHR$ is 0..255 only, so no extended arrow codes here)
+        if key$ = chr$(75) then call move_player(-10)
+        if key$ = chr$(77) then call move_player(10)
+    endif
+    
+    call update_game()
+    call draw_screen()
+    
+loop
+
+call show_game_over()
+
+end
+
+'
+' Initialize the game state
+'
+proc init_game()
+    score = 0
+    lives = 3
+    level = 1
+    game_over = false
+    player_active = true
+    
+    ' Reset missiles
+    for i = 0 to 49:missile_x(i) = 0:missile_y(i) = 0:missile_type(i) = 0:next
+    
+    ' Reset buildings
+    for i = 0 to 39:building_active(i) = true:next
+    
+    ' Reset explosions
+    for i = 0 to 9:explosion_active(i) = false:next
+    
+    game_state = 1
+endproc
+
+'
+' Show the title screen
+'
+proc show_title()
+    cls
+    ink 7,4
+    print "MISSILE COMMAND"
+    print ""
+    print "Defend the city from incoming missiles!"
+    print ""
+    print "K/M to move. Space to fire."
+    print ""
+    print "Press any key to start..."
+    print ""
+    print "(ESC to quit)"
+    
+    ' Draw sample buildings
+    for i = 0 to 7
+        rect building_x(i)-10,200 ink 3 frame to building_x(i)+10,220
+    next
+    
+    ' Draw player ship at bottom center
+    rect 150,215 ink 14 frame to 170,225
+    
+endproc
+
+'
+' Show game over screen
+'
+proc show_game_over()
+    cls
+    ink 7,4
+    print "GAME OVER"
+    print ""
+    print "Final Score: ";score
+    print "Level Reached: ";level
+    print ""
+    print "Press any key to exit..."
+    
+    ' Wait for a keypress before exiting
+    do
+        wait 8
+        if inkey$() <> "" then exit endif
+    loop
+    
+endproc
+
+'
+' Move the player ship
+'
+proc move_player(delta_x)
+    local new_x = player_x + delta_x
+    if new_x >= 20
+        if new_x <= 300 then player_x = new_x endif
+    endif
+endproc
+
+'
+' Fire a missile from the player's position
+'
+proc fire_missile()
+    ' Find first free missile slot for player missile (type=1)
+    local i
+    local found
+    found = false
+    for i = 0 to 49
+        if not found
+            if missile_type(i) = 0
+                missile_x(i) = player_x
+                missile_y(i) = player_y - 10
+                missile_speed_x(i) = 0
+                missile_speed_y(i) = -8
+                missile_type(i) = 1
+                found = true
+            endif
+        endif
+    next
+    
+    if not found
+        ' Could not fire - all missiles used
+        print "No missiles available!"
+    endif
+endproc
+
+'
+' Update game state (missile movement, collisions, etc.)
+'
+proc update_game()
+    local i, j
+    local building_center_x, distance
+    
+    ' Move player missiles upward
+    for i = 0 to 49
+        if missile_type(i) = 1
+            if missile_x(i) > 0
+                missile_y(i) = missile_y(i) + missile_speed_y(i)
+                
+                ' Remove off-screen missiles
+                if missile_y(i) < -20 then missile_type(i) = 0 endif
+                
+                ' Check for collisions with buildings (simple detection)
+                for j = 0 to 7
+                    building_center_x = building_x(j)
+                    distance = abs(missile_x(i) - building_center_x) + abs(missile_y(i) - 210)
+                    
+                    if distance < 35
+                        if missile_type(i) = 1
+                            ' Hit a building!
+                            missile_type(i) = 0
+                            building_active(j) = false
+                            score = score + 50
+                            
+                            ' Create explosion effect
+                            call create_explosion(missile_x(i), missile_y(i))
+                        endif
+                    endif
+                next
+                
+            endif
+        endif
+    next
+    
+    ' Move enemy missiles downward (this is a simplified version)
+    for i = 0 to 49
+        if missile_type(i) = 0
+            if missile_x(i) > 0
+                missile_x(i) = missile_x(i) + missile_speed_x(i)
+                missile_y(i) = missile_y(i) + missile_speed_y(i)
+                
+                ' Remove off-screen missiles
+                if missile_y(i) > 250 then missile_type(i) = 0 endif
+                if missile_x(i) < -20 then missile_type(i) = 0 endif
+                if missile_x(i) > 340 then missile_type(i) = 0 endif
+                
+                ' Check for collisions with player (simple detection)
+                distance = abs(missile_x(i) - player_x) + abs(missile_y(i) - player_y)
+                if distance < 25
+                    if missile_type(i) = 0
+                        ' Player hit!
+                        missile_type(i) = 0
+                        
+                        call create_explosion(player_x, player_y)
+                        
+                        ' Reduce lives
+                        lives = lives - 1
+                        if lives <= 0 then game_over = true endif
+                        
+                        ' Reset player position
+                        player_active = false
+                        wait 30
+                        
+                        ' Reset player after explosion
+                        player_active = true
+                    endif
+                endif
+                
+            endif
+        endif
+    next
+    
+    ' Update explosions
+    for i = 0 to 9
+        if explosion_active(i)
+            explosion_frame(i) = explosion_frame(i) + 1
+            if explosion_frame(i) > 5 then explosion_active(i) = false endif
+        endif
+    next
+    
+endproc
+
+'
+' Create an explosion effect at a position
+'
+proc create_explosion(x, y)
+    local i
+    local found
+    found = false
+    for i = 0 to 9
+        if not found
+            if not explosion_active(i)
+                explosion_active(i) = true
+                explosion_x(i) = x
+                explosion_y(i) = y
+                explosion_frame(i) = 0
+                found = true
+            endif
+        endif
+    next
+endproc
+
+'
+' Draw the entire screen
+'
+proc draw_screen()
+    local i, size
+    
+    ' Clear screen (simple clear)
+    cls
+    
+    ' Draw player ship if active
+    if player_active
+        rect player_x-10,player_y-5 ink 14 frame to player_x+10,player_y+5
+    endif
+    
+    ' Draw buildings
+    for i = 0 to 7
+        if building_active(i)
+            rect building_x(i)-10,200 ink 3 frame to building_x(i)+10,220
+        endif
+    next
+    
+    ' Draw missiles (both player and enemy)
+    for i = 0 to 49
+        if missile_type(i) > 0
+            rect missile_x(i)-2,missile_y(i)-2 ink 15 frame to missile_x(i)+2,missile_y(i)+2
+        endif
+    next
+    
+    ' Draw explosions
+    for i = 0 to 9
+        if explosion_active(i)
+            size = explosion_frame(i) * 3
+            ' Note: circle is not a valid NeoBasic command - using rect instead for explosion effect
+            rect explosion_x(i)-size,explosion_y(i)-size ink 12 frame to explosion_x(i)+size,explosion_y(i)+size
+        endif
+    next
+    
+    ' Draw score and lives
+    cursor 0,0
+    print "SCORE: ";score;" LEVEL: ";level;" LIVES: ";lives
+endproc

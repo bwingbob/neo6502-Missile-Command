@@ -1,0 +1,43 @@
+'
+'   starter.bsc - NeoBasic program skeleton
+'
+'   Tokenise: python3 makebasic.zip starter.bsc -ostarter.bas
+'   Run:      ../bin/neo starter.bas@page exec
+'
+'   Main program first, END, then procedures below.
+'
+cls
+ink 7,4                         ' white on blue; use INK 7,0 for default
+score = 0
+lives = 3
+x = 160:y = 120
+
+call drawFrame()
+
+repeat
+    call showStatus(lives)
+    key$ = inkey$()
+    if key$ <> ""
+        cursor 0,1
+        print "Last key: [";key$;"]      ";
+    endif
+    wait 2
+until false
+
+end
+
+'
+'   Draw a static frame around the play area.
+'
+proc drawFrame()
+    rect 0,0 ink 4 frame to 319,239
+endproc
+
+'
+'   REF passes by reference so a procedure can write back to the caller's
+'   variable. Plain parameters are by value.
+'
+proc showStatus(ref lives)
+    cursor 0,0
+    print "Score ";score;" Lives ";lives;"        ";
+endproc
