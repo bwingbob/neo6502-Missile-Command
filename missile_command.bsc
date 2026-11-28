@@ -257,10 +257,8 @@ proc Show.Title()
         if press = 1 then exit
 
         k$ = inkey$()
-        if k$ = chr$(27)
-            quit.game = true
-            exit
-        endif
+        if k$ = chr$(27) then quit.game = true
+        if k$ = chr$(27) then exit
 
         dx = 0
         dy = 0
@@ -797,17 +795,20 @@ proc Update.ABMs()
             if abm.alive(i)
                 if enemy.n > 0
                     ' Walk only the three nearby buckets.  DO/LOOP is used
-                    ' because EXIT is valid there but not inside FOR.
+                    ' because EXIT is valid there but not inside FOR, and the
+                    ' EXIT itself must be a one-line IF for the firmware.
                     z = az-1
                     if z < 0 then z = 0
                     zend = az+1
                     if zend > 7 then zend = 7
                     do
                         if z > zend then exit
+                        if abm.alive(i) = false then exit
                         if zone.count(z) > 0
                             p = 0
                             do
                                 if p >= zone.count(z) then exit
+                                if abm.alive(i) = false then exit
                                 e = zone.item(z*8+p)
                                 dx = abm.x(i)-enemy.x(e)
                                 if (dx >= -7) & (dx <= 7)
@@ -818,8 +819,6 @@ proc Update.ABMs()
                                         abm.alive(i) = false
                                         abm.active = abm.active - 1
                                         call Park.ABM(i)
-                                        z = zend + 1
-                                        exit
                                     endif
                                 endif
                                 p = p + 1
