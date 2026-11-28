@@ -137,11 +137,14 @@ do
     if sim.turn > 3 then sim.turn = 0
     sim.turn5 = sim.turn5 + 1
     if sim.turn5 > 4 then sim.turn5 = 0
-    ' Priority matters: ageing explosions and moving ABMs must not be starved
-    ' by the expensive enemy/explosion collision scan.
-    sim.end = time() + 8
+    ' Each update gets its own slice of the 8 cs budget.  A long ABM scan can
+    ' no longer consume the whole window and starve enemy movement/collisions,
+    ' and an expensive enemy scan cannot starve ABMs or explosions either.
+    sim.end = time() + 2
     call Update.Explosions()
+    sim.end = time() + 4
     call Update.ABMs()
+    sim.end = time() + 2
     call Update.Enemies()
     call Check.Wave.End()
     call Draw.Frame()
