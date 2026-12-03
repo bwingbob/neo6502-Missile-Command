@@ -26,19 +26,53 @@ and compiled with `makeimg.zip`.
 
 ## Build and run
 
-From the project root:
+`build.sh` runs the full sequence, then starts the emulator. It works from the
+Linux checkout and from the Windows checkout when run with Bash (WSL, or Git
+Bash; Git Bash uses `neo.exe`):
 
 ```sh
-python3 .opencode/skills/neobasic-programming/scripts/check_neobasic.py missile_command.bsc
-python3 gfx_src/make_sprites.py
-(cd gfx_src && python3 /home/bob/Documents/neo6502/makeimg.zip)
-cp gfx_src/graphics.gfx graphics.gfx
-cp gfx_src/graphics.gfx storage/graphics.gfx
-python3 /home/bob/Documents/neo6502/makebasic.zip missile_command.bsc -omissile_command.bas
-/home/bob/Documents/neo6502/neo missile_command.bas@page exec
+./build.sh
 ```
 
-`build.sh` runs the full sequence, then starts the emulator.
+Run it from a Bash shell, not PowerShell or `cmd`. It locates the project from
+its own path and searches for the Neo6502 tools in `$NEO6502_DIR`,
+`~/Documents/neo6502`, `../neo6502`, `~/Documents/Projects/neo6502`, and
+`~/neo6502`. Git Bash uses `neo.exe`; WSL and Linux use `neo`. It prefers a
+project-local `.venv`; otherwise it uses a suitable system Python 3. Override
+the interpreter with `PYTHON=...` if needed, and the tool directory with
+`NEO6502_DIR=...`.
+
+If no emulator window appears, check the `Launching:` path that the script
+prints. Under WSL, the Linux emulator needs WSLg or another X/Wayland display;
+Git Bash uses the native Windows emulator instead.
+
+The graphics steps need Pillow. Create the environment once with:
+
+```sh
+# Windows (Git Bash or PowerShell)
+python -m venv .venv
+.venv/Scripts/python -m pip install pillow
+
+# Linux/WSL
+python3 -m venv .venv
+.venv/bin/python -m pip install pillow
+```
+
+Equivalent manual sequence:
+
+```sh
+NEO6502_DIR=/path/to/neo6502
+PYTHON=python3            # python on Git Bash/MSYS
+NEO="$NEO6502_DIR/neo"    # neo.exe on Git Bash/MSYS
+"$PYTHON" .opencode/skills/neobasic-programming/scripts/check_neobasic.py \
+    --makebasic "$NEO6502_DIR/makebasic.zip" missile_command.bsc
+"$PYTHON" gfx_src/make_sprites.py
+(cd gfx_src && "$PYTHON" "$NEO6502_DIR/makeimg.zip")
+cp gfx_src/graphics.gfx graphics.gfx
+cp gfx_src/graphics.gfx storage/graphics.gfx
+"$PYTHON" "$NEO6502_DIR/makebasic.zip" missile_command.bsc -omissile_command.bas
+"$NEO" missile_command.bas@page exec
+```
 
 ## Files
 

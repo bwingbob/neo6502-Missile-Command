@@ -1,21 +1,151 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
+set -eu
 
-BINDIR="/home/bob/Documents/neo6502"
-PROJECTDIR="/home/bob/Documents/Projects/neo_missle_cmd"
-SKILLDIR="$PROJECTDIR/.opencode/skills/neobasic-programming"
+# Locate the project from this script, so the build works from any directory
+# and from either the Linux checkout or the Windows checkout (including WSL).
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd "$SCRIPT_DIR"
 
-cd "$PROJECTDIR"
+UNAME_S=$(uname -s 2>/dev/null || true)
 
-python3 "$SKILLDIR/scripts/check_neobasic.py" missile_command.bsc
+case "$UNAME_S" in
+    MINGW* | MSYS* | CYGWIN*) EMULATOR=neo.exe ;;
+    *) EMULATOR=neo ;;
+esac
+
+# Allow the Neo6502 tool directory and Python interpreter to be overridden:
+#   NEO6502_DIR=/path/to/neo6502 PYTHON=python3 ./build.sh
+find_neotools() {
+    if [ -n "${NEO6502_DIR:-}" ]; then
+        printf '%s\n' "$NEO6502_DIR"
+        return 0
+    fi
+
+    # Prefer the original desktop install, then a checkout alongside this
+    # project.  The native emulator name is required so a Windows-only copy
+    # cannot shadow a working Linux install.
+    for dir in \
+        "${HOME:-}/Documents/neo6502" \
+        "$SCRIPT_DIR/../neo6502" \
+        "${HOME:-}/Documents/Projects/neo6502" \
+        "${HOME:-}/neo6502"
+    do
+        if [ -f "$dir/makebasic.zip" ] && [ -f "$dir/$EMULATOR" ]; then
+            if [ "$EMULATOR" = "neo" ] && [ ! -x "$dir/neo" ]; then
+                continue
+            fi
+            printf '%s\n' "$dir"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+if ! BINDIR=$(find_neotools); then
+    echo "error: cannot find a usable Neo6502 tool directory." >&2
+    echo "Expected makebasic.zip and $EMULATOR in one of:" >&2
+    echo "  \$NEO6502_DIR" >&2
+    echo "  ~/Documents/neo6502" >&2
+    echo "  $SCRIPT_DIR/../neo6502" >&2
+    echo "  ~/Documents/Projects/neo6502" >&2
+    echo "  ~/neo6502" >&2
+    exit 1
+fi
+
+if [ ! -f "$BINDIR/makebasic.zip" ]; then
+    echo "error: $BINDIR/makebasic.zip not found." >&2
+    exit 1
+fi
+
+python_ok() {
+    "$1" -c "import sys; raise SystemExit(0 if sys.version_info[0] == 3 else 1)" \
+        >/dev/null 2>&1
+}
+
+pick_python() {
+    for candidate in "$@"; do
+        if [ -f "$candidate" ] ||
+           command -v "$candidate" >/dev/null 2>&1; then
+            if python_ok "$candidate"; then
+                printf '%s\n' "$candidate"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+if [ -z "${PYTHON:-}" ]; then
+    # Prefer the project virtualenv, then a suitable system Python 3.
+    case "$UNAME_S" in
+        MINGW* | MSYS* | CYGWIN*)
+            venv_candidates=(
+                "$SCRIPT_DIR/.venv/Scripts/python.exe"
+                "$SCRIPT_DIR/.venv/bin/python"
+            )
+            system_candidates=(python python3)
+            ;;
+        *)
+            venv_candidates=("$SCRIPT_DIR/.venv/bin/python")
+            system_candidates=(python3 python)
+            ;;
+    esac
+
+    if ! PYTHON=$(pick_python "${venv_candidates[@]}"); then
+        PYTHON=$(pick_python "${system_candidates[@]}") || PYTHON=
+    fi
+fi
+
+if [ -z "${PYTHON:-}" ] || ! python_ok "$PYTHON"; then
+    echo "error: no usable Python 3 interpreter found." >&2
+    echo "Set PYTHON to a working Python 3 command." >&2
+    exit 1
+fi
+
+if ! "$PYTHON" -c "from PIL import Image" >/dev/null 2>&1; then
+    echo "error: $PYTHON cannot import Pillow (PIL)." >&2
+    echo "Pillow is required by gfx_src/make_sprites.py and makeimg.zip." >&2
+    echo "Install it for that interpreter, or run build.sh under WSL/Linux." >&2
+    exit 1
+fi
+
+NEO="$BINDIR/$EMULATOR"
+if [ ! -f "$NEO" ]; then
+    echo "error: $NEO not found." >&2
+    if [ "$EMULATOR" = "neo" ] && [ -f "$BINDIR/neo.exe" ]; then
+        echo "Only the Windows neo.exe is present. Run this under Git Bash, or" >&2
+        echo "point NEO6502_DIR at a directory containing the Linux emulator." >&2
+    fi
+    exit 1
+fi
+
+if [ "$EMULATOR" = "neo" ] && [ ! -x "$NEO" ]; then
+    echo "error: $NEO is not executable." >&2
+    echo "Run: chmod +x \"$NEO\"" >&2
+    exit 1
+fi
+
+echo "Neo6502 tools: $BINDIR"
+echo "Python: $PYTHON"
+
+"$PYTHON" "$SCRIPT_DIR/.opencode/skills/neobasic-programming/scripts/check_neobasic.py" \
+    --makebasic "$BINDIR/makebasic.zip" missile_command.bsc
 
 if [ ! -f gfx_src/tile_16.png ]; then
-    (cd gfx_src && python3 "$BINDIR/createblanks.zip")
+    (cd gfx_src && "$PYTHON" "$BINDIR/createblanks.zip")
 fi
-python3 gfx_src/make_sprites.py
-(cd gfx_src && python3 "$BINDIR/makeimg.zip")
+"$PYTHON" gfx_src/make_sprites.py
+(cd gfx_src && "$PYTHON" "$BINDIR/makeimg.zip")
 cp gfx_src/graphics.gfx graphics.gfx
 cp gfx_src/graphics.gfx storage/graphics.gfx
 
-python3 "$BINDIR/makebasic.zip" missile_command.bsc -omissile_command.bas
-"$BINDIR/neo" missile_command.bas@page exec
+"$PYTHON" "$BINDIR/makebasic.zip" missile_command.bsc -omissile_command.bas
+
+if [ ! -s missile_command.bas ]; then
+    echo "error: tokenising did not produce missile_command.bas." >&2
+    exit 1
+fi
+
+echo "Launching: $NEO missile_command.bas@page exec"
+"$NEO" missile_command.bas@page exec
