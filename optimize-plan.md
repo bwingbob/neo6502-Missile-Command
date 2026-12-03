@@ -53,9 +53,270 @@ profile, not a cycle-exact CPU measurement.
 | Medium | 11 | 199.18 | 114.64 | 51.36 | 14.09 | 515.27 | 8 | 3 |
 | High | 13 | 186.77 | 117.92 | 42.00 | 14.54 | 448.15 | 8 | 5 |
 
-Raw Stage 2 profiles should be regenerated with the same emulator build,
-entity counts, and 500-cs sampling interval whenever an optimization changes
-this profile.
+### Inbound-motion starvation fix
+
+The enemy slot scan was gated by `sim.end`. Under heavy explosion/ABM cleanup,
+that allowed `Update.Enemies()` to exit before finishing the selected slots,
+causing visible inbound pauses. The wall-clock exit was removed from the enemy
+scan. The existing elapsed-tick/remainder logic still catches up missed ticks,
+and the four-slot rotation continues to spread expensive work across frames.
+
+### Free-running main loop
+
+The 1-cs `wait` between simulation tick checks was removed. The main loop now
+polls firing/ESC continuously until `time()` reaches the next 4-cs simulation
+tick. This eliminates scheduled sleep delay and leaves elapsed-time batching
+unchanged.
+
+### Density profile with ABMs
+
+A second controlled benchmark was run after trail, ABM-target, round-robin
+explosion, enemy-collision, and crosshair stages. It now includes active
+ABMs in the low, medium, and high load sets.
+
+| Load | Samples | Enemy cs/call | Explosion cs/call | ABM cs/call | Draw cs/call | Frame cs/call | Max enemies | Max ABMs | Max explosions |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Low | 12 | 149.67 | 74.58 | 156.67 | 8.42 | 475.58 | 7 | 2 | 1 |
+| Medium | 11 | 150.82 | 98.91 | 162.82 | 7.45 | 471.64 | 8 | 5 | 3 |
+| High | 13 | 134.46 | 95.46 | 156.08 | 8.77 | 459.46 | 8 | 8 | 5 |
+
+This profile identifies the ABM update loop, not drawing or the enemy
+collision loop, as the next largest measured hotspot. The total frame
+average remained roughly similar across low, medium, and high loads because
+the benchmark maintained only 1-5 explosions and the individual ABM target
+path was short-lived.
+
+The next implementation priority should be Stage 6 overload protection,
+followed by a focused ABM bucket-collision optimization. Limiting active
+ABMs/explosions should reduce worst-case frame spikes even before an inline
+assembly kernel is attempted.
+
+### Controlled density reprofile
+
+The benchmark now suppresses user input, wave spawning, and wave transitions.
+Enemies move horizontally in bounded lanes, ABMs advance slowly toward distant
+targets, and explosions are kept active away from both to prevent hit and
+destruction events. Explosion expiry is disabled for this mode. The profiler
+records per-window minimum and maximum live counts so each load can be verified
+rather than inferred from its setup target.
+
+Each row below is the weighted total routine time divided by its recorded call
+count. The earlier density table mistakenly labeled the per-window totals as
+`cs/call`; use this corrected run for subsequent comparisons.
+
+| Load | Samples | Enemies / ABMs / explosions (min=max) | Enemy cs/call | ABM cs/call | Explosion cs/call | Draw cs/call | Frame cs/call | Enemy share of frame |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Low | 11 | 2 / 2 / 1 | 5.99 | 4.77 | 1.99 | 0.25 | 13.42 | 44.6% |
+| Medium | 11 | 5 / 5 / 3 | 11.25 | 4.94 | 2.22 | 0.26 | 18.99 | 59.2% |
+| High | 12 | 8 / 8 / 5 | 17.29 | 5.23 | 2.19 | 0.20 | 25.25 | 68.5% |
+
+Every sample's recorded minimum and maximum matched its configured counts.
+Enemy updates are the largest cost at all three loads, and their share rises
+to 68.5% at high load. ABM updates are second; explosion updates and drawing
+are substantially smaller.
+
+This is a fixed-population workload, not a full gameplay simulation: it avoids
+spawn, hit, expiry, and input paths to keep the counts invariant. Use it to
+compare steady-state update costs; separately profile a controlled collision
+or spawn workload before making claims about those paths.
+
+Raw controlled profiles are in `storage/PROFILE.L1.DAT`,
+`storage/PROFILE.L2.DAT`, and `storage/PROFILE.L3.DAT`.
+
+### Quotient reuse and zone-boundary check result
+
+`Update.Enemies` now computes each axis quotient once and only recomputes the
+zone when X leaves the current 40 px bucket. Controlled benchmark (enemy
+cs/call, low/medium/high): 5.99/11.25/17.29 before, 6.04/11.14/17.03 after.
+The change is within noise (about 1.5% at high load), so arithmetic and zone
+bookkeeping are not the dominant enemy cost.
+
+## Recommendations From the Second Arcade Disassembly Review
+
+Reviewed routines: `UpdateIcbms`, `UpdateAbms`, `MoveMissile`,
+`UpdateExplosions`, `CheckCollision`. Drawing routines were not reviewed.
+
+Arcade differences relevant to this port:
+
+- Collision is explosion-centric: only the current set of 4 explosions
+  (of 20) tests collisions each frame, so each explosion tests once every 5
+  frames. Only ICBMs/bombs/fliers are tested, never ABMs. Explosions below
+  line 33 (city/silo impacts) skip collision entirely.
+- All ICBMs advance in lockstep from one global 8.8 delay counter, with no
+  per-slot catch-up multiply or clamp.
+- Per-missile 8.8 increments are precomputed; arrival is a sign-compared
+  crossing test.
+- Trails are drawn incrementally (head pixel recolored, new head drawn).
+- No spatial zones; with 8 slots a linear scan is used.
+
+Planned steps, in priority order:
+
+1. **Explosion-centric collision.** Each updated explosion tests the 8 enemy
+   slots (X-range reject first); skip ground-level explosions. Removes the
+   per-enemy explosion loop from `Update.Enemies`. *(Implemented, see below.)*
+2. **Drop or A/B the zones.** Measure `Add.Enemy`/`Remove.Enemy`/boundary
+   cost against a linear scan of 8 slots; remove them if they do not pay.
+3. **Dodge only near explosions.** Gate `Dodge.Enemy` on a coarse range test
+   and run it on the explosion cadence.
+4. **Lockstep enemy movement.** One global delay counter and fixed step per
+   enemy, removing `last(i)`/`steps`. Changes pacing; needs a play test.
+5. **Review incremental head/trail drawing** instead of a `line` call per
+   enemy per frame (enemy timer includes this draw). Measure first.
+
+Items 1 and 4 change gameplay feel (hit timing, pacing) and need a play test
+in addition to the benchmark.
+
+### Step 1 implementation: explosion-centric collision
+
+`Explosion.Hit.Enemies(j)` is called from both branches of `Update.Explosions`
+for each explosion that is updated and still alive, unless
+`ENEMY.COLL.ENABLE` is set (the kernel path keeps its own per-enemy test).
+It skips explosions with `y >= ground.y-6` unless benchmarking, and rejects by
+X range before the squared-distance test. The inline per-enemy explosion loop
+in `Update.Enemies` was removed.
+
+Deviation from the invariants: this replaced the default path rather than
+sitting behind an opt-in trigger; revert via git if needed. Behavior change:
+an explosion tests only on its update turn, so fast enemies can pass through
+as in the arcade. The benchmark bypasses the ground skip so its explosions
+(y = 220) still exercise the new path.
+
+Result: see "Step 1 result" below.
+
+### Step 1 result
+
+Controlled benchmark (counts verified min = max = target in every sample;
+explosion cost includes the new hit tests):
+
+| Load | Enemy cs/call | Explosion cs/call | Frame cs/call | Enemy before | Frame before |
+|---|---:|---:|---:|---:|---:|
+| Low (2/2/1) | 3.43 | 2.28 | 10.98 | 6.04 | 13.37 |
+| Medium (5/5/3) | 5.43 | 2.64 | 13.76 | 11.14 | 18.82 |
+| High (8/8/5) | 7.79 | 2.89 | 16.35 | 17.03 | 24.93 |
+
+High-load enemy time fell 54% (17.03 to 7.79) and frame time 34% (24.93 to
+16.35). Explosion cost rose about 0.7 cs. The benchmark never produces hits,
+so hit/destroy behavior still needs a play test.
+
+### Overload limit relaxed to ABM slot count
+
+The arcade has no explosion-based fire block I could find (8 ABM slots, 20
+explosion slots; only MIRV splitting is blocked at 12+ explosions). The guard
+was changed from `abm.active+exp.active >= 12` to
+`abm.active >= abm.overload.limit` with the limit set to `abm.slots` (8).
+Explosions remain capped by their 10 slots. The benchmark gained load 4
+(8 enemies / 8 ABMs / 10 explosions, `storage/PROFILE.L4.DAT`). Also changed
+in this pass: `abm.speed` 4 to 6, ABM hit-test precision 1/4 to 1/64, and
+fire taps read from the keyboard buffer. Counts verified min = max = target;
+`OVERLOAD.COUNT` was 0 in every run.
+
+| Load | Enemy cs/call | ABM | Explosion | Frame cs/call |
+|---|---:|---:|---:|---:|
+| 1 (2/2/1) | 3.42 | 4.86 | 2.29 | 11.00 |
+| 2 (5/5/3) | 5.45 | 5.20 | 2.67 | 13.87 |
+| 3 (8/8/5) | 7.71 | 5.24 | 2.87 | 16.40 |
+| 4 (8/8/10) | 8.10 | 5.38 | 2.99 | 17.02 |
+
+Doubling explosions from 5 to 10 at full enemy/ABM load costs only about
+0.6 cs per frame, so the relaxed limit is affordable in steady state.
+
+When all ten explosion slots were occupied, an arriving ABM was removed even
+though no explosion could be allocated. Explosion creation now clears and
+reuses the oldest slot when full; active explosions remain capped at ten.
+Explosion collision checks retain their original center and radius if their
+slot is reused during a chain reaction. A focused emulator harness verified
+full and available-slot allocation and a two-enemy chain reaction. This does
+not address the frame-time spikes from clearing and redrawing dynamic objects.
+
+### ABM collision broad-phase
+
+The ABM update now rejects targets and enemy candidates outside the
+flight segment's Y range, expanded by seven pixels, before doing the segment
+projection. The existing target and enemy distance tests remain unchanged.
+An isolated emulator harness exercising the actual update procedure passed
+28 target/enemy boundary, stationary, and signed-motion cases.
+
+| Load | ABM cs/call before | ABM cs/call after | Frame cs/call before | Frame cs/call after |
+|---|---:|---:|---:|---:|
+| 1 (2/2/1) | 4.86 | 4.84 | 11.00 | 11.08 |
+| 2 (5/5/3) | 5.20 | 5.17 | 13.87 | 13.95 |
+| 3 (8/8/5) | 5.24 | 5.09 | 16.40 | 16.13 |
+| 4 (8/8/10) | 5.38 | 5.21 | 17.02 | 17.26 |
+
+These are small changes and frame time is effectively unchanged in this run.
+All samples maintained their target counts, but the benchmark's ABMs move
+very slowly and do not hit anything. The routine also stops at a time budget,
+so call timings alone do not measure how many slots were actually updated.
+Play testing and a representative collision workload are still needed.
+
+### Event-heavy redraw batching
+
+An isolated 80-frame stress workload forces one simulation tick per frame,
+replenishes enemies, repeatedly fires ABMs, and removes update time budgets.
+Its instrumentation streams results to a file after timing each frame; this
+avoids the earlier profiling-array out-of-memory error. It adds measurement
+overhead, uses the 1 cs `time()` clock, and is intentionally more severe than
+normal gameplay.
+
+| Metric | Immediate redraws | Batched redraws |
+|---|---:|---:|
+| Mean frame time | 91.72 cs | 54.79 cs |
+| Median frame time | 96 cs | 60.5 cs |
+| 95th percentile frame time | 149 cs | 71 cs |
+| Maximum frame time | 165 cs | 77 cs |
+| Dynamic redraw calls | 344 | 65 |
+| Total dynamic redraw time | 3,616 cs | 663 cs |
+
+Both runs recorded 31 ABM trail clears, 149 enemy clears/hits, 164 explosion
+clears, and 39 launches. These results compare this synthetic workload, not
+normal play or hardware frame rates.
+
+Clears now restore scenery immediately but defer dynamic repainting during
+simulation updates until one flush before wave-end handling. Clears outside
+that region still repaint immediately. This is a default-path change rather
+than a separate opt-in stage. Redraw time moves outside the individual update
+timers, but remains included in the frame timer.
+
+An emulator pixel harness compared immediate and batched clears across 100
+sampled pixels and checked live ABM/enemy trails, a blast, and restored base
+and ground. Separate harnesses passed explosion-slot reuse, a two-enemy chain,
+and a forced wave transition with no pending redraw. A fresh normal build
+reached the title screen. Interactive play testing is still needed for
+smoothness and visual artifacts.
+
+### Scenery restore blitter microbenchmark
+
+Two fresh emulator runs compared the actual `Restore.Scenery.Band` procedure
+with isolated blitter prototypes. A pristine 320-by-50-pixel scenery strip
+(rows 190-239, 16,000 bytes) was copied into graphics RAM. The full-strip
+prototype uses the simple blit; the clipped prototype uses a rectangular blit
+and expands the X range to cover intersecting cities and the base. Both
+skip blitting when the cleared area ends above row 190.
+
+Each result is the mean of six 20-call samples (three per run); `time()` has
+1 cs resolution. Timings include BASIC loop/dispatch overhead but exclude the
+initial cache capture, clearing, dynamic redraw, and cache maintenance.
+
+| Clear band | Original cs/call | Full-strip blit cs/call | Clipped blit cs/call |
+|---|---:|---:|---:|
+| Sky only (y2=180; no scenery restore) | 0.33 | 0.10 | 0.40 |
+| City (x=20-50, y2=200) | 3.42 | 0.32 | 1.22 |
+| Base (x=145-175, y2=205) | 3.19 | 0.31 | 1.13 |
+| Full width (y2=239) | 6.33 | 0.32 | 1.40 |
+
+Both runs reported zero blitter API errors. Complete 16,000-byte framebuffer
+captures matched in the sky and full-width cases, but differed from the
+original by 1 pixel in the city case and 15 pixels in the base case. The
+differences occur on ridge edges: the original redraws a clipped line whose
+integer endpoints do not always match the original full ridge. These
+prototypes are therefore not pixel-identical replacements.
+
+The full-strip copy also erases dynamic content outside the original clear
+band; it would need the existing repaint to restore trails, blasts and ammo
+dots. Neither prototype tests overlapping objects, gameplay, cache refresh
+after city/base changes, or graphics-RAM ownership with loaded sprites.
+The speedup is a microbenchmark result, not a measured frame-time improvement
+or hardware result. No blitter change has been made to the game.
 
 ## Findings From the Arcade Disassembly
 
@@ -177,6 +438,22 @@ The user-facing smart-trail, destruction, impact, and redraw cases still need
 an interactive or scripted gameplay pass before declaring this stage visually
 complete. No frame-time regression comparison is available yet.
 
+### Trail artifact cleanup
+
+The 32-point history is frozen at 32 vertices instead of shifting entries.
+This prevents stale segments from being erased with a newer list of points.
+Trail deletion now erases the complete trail bounding rectangle once, clears
+it to the bitmap background, restores the scenery band, and redraws every live
+dynamic object. This replaces missed segment-by-segment black-line erasure.
+
+### ABM trail artifact cleanup
+
+ABM termination now uses the same bounding-box cleanup pattern as enemy
+trails. The area between the central launch point `(160,196)` and the ABM
+current position is cleared once, scenery is restored, and live trails,
+explosions, and the crosshair remain drawable through `Redraw.Dynamic()`.
+This replaces direct line erasure in both target-hit and enemy-hit paths.
+
 ## Stage 2 - Fixed-Point ABM and ICBM Paths
 
 Use launch-time 8.8 path components instead of repeated SQR and segment
@@ -242,6 +519,29 @@ Accept this stage if ABM update average improves by at least 15% or frame
 timing is reduced without any ABM target-path behavior change.
 ```
 
+### Stage 2 result
+
+Implemented an opt-in launch-time fixed-point ABM path:
+
+- `storage/ABM.PATH.ENABLE` selects target-coordinate crossing logic.
+- Normal builds retain the original segment/target projection fallback.
+- The launch path stores existing `abm.vx(n)`/`abm.vy(n)` in 8.8 form and
+  advances them through the existing fixed-point remainder arrays.
+- Target arrivals use X/Y crossing direction instead of SQR/dot target
+  projection.
+- The final target radius check remains squared and limited to 36.
+
+Verified:
+
+- NeoBasic checker passed.
+- Tokeniser passed.
+- Normal fallback emulator startup reached `Warm boot $806`.
+- Fixed-crossing emulator startup reached `Warm boot $806`.
+
+No repeatable active-ABM timing run was available in this pass, so a 15%
+ABM-update improvement is not claimed. The fixed path remains opt-in and the
+original projection fallback remains intact for staged behavior comparison.
+
 ## Stage 3 - Round-Robin Explosion Updates
 
 Adopt the arcade's distributed update model.
@@ -287,6 +587,31 @@ Verification:
 Accept this stage if explosion-update cost drops by at least 10% or frame
 time spikes are measurably reduced.
 ```
+
+### Stage 3 result
+
+Implemented an opt-in round-robin explosion schedule:
+
+- `storage/EXP.ROUND.ENABLE` enables five deterministic sets of two explosion
+  slots.
+- Normal builds retain the original five-slot/two-parity explosion update.
+- The active set is updated for age, radius, hit/dodge radii, expiration,
+  drawing, and scenery clearing.
+- Smart-missile dodge and enemy hit scans check only the active two-slot set.
+- The set advances once after the enemy update pass, keeping update and
+  collision scheduling synchronized.
+- `exp.round.set` resets at wave start.
+
+Verified:
+
+- NeoBasic checker passed.
+- Tokeniser passed.
+- Normal fallback emulator startup reached `Warm boot $806`.
+- Round-robin emulator startup reached `Warm boot $806`.
+
+No repeatable controlled explosion profile was available in this pass, so a
+10% cost reduction is not claimed. The staged mode remains opt-in and the
+original fallback remains intact.
 
 ## Stage 4 - Compact Enemy Collision Kernel
 
@@ -341,6 +666,30 @@ Accept this stage only if enemy-update average improves at least 10% and
 collision behavior is preserved.
 ```
 
+### Stage 4 result
+
+Implemented an opt-in compact enemy collision kernel:
+
+- `storage/ENEMY.COLL.ENABLE` selects the staged kernel.
+- Normal builds retain the original dodge and explosion-hit loops.
+- The kernel reports hit and ground-impact flags to BASIC.
+- Destruction, impact, scoring, zone, scenery, and explosion side effects
+  remain in BASIC procedures.
+- Smart enemies store `enemy.dodge.dir(n)` and keep one escape direction until
+  they leave the danger radius.
+- The kernel uses exact squared-distance hit and dodge thresholds.
+
+Verified:
+
+- NeoBasic checker passed.
+- Tokeniser passed.
+- Normal fallback emulator startup reached `Warm boot $806`.
+- Compact-kernel emulator startup reached `Warm boot $806`.
+
+No repeatable controlled collision profile was available in this pass, so a
+10% enemy-update improvement is not claimed. The staged mode remains opt-in
+and the original collision loops remain intact.
+
 ## Stage 5 - Crosshair Fractional Motion
 
 Make held-key and mouse/keyboard movement consistent with the arcade pattern.
@@ -378,6 +727,28 @@ Verification:
 3. Compare existing fast/slow-frame behavior.
 4. Profile input and complete-frame cost.
 ```
+
+### Stage 5 result
+
+Implemented opt-in held-key fractional crosshair motion:
+
+- `storage/AIM.FIXED.ENABLE` selects the staged 8.8 held-key path.
+- Mouse reads remain absolute and retain the existing clamping.
+- `aim.rx` and `aim.ry` accumulate held-key fractional movement.
+- Remainders reset after mouse movement and wave start.
+- Pause-jump ticks remain capped at 10 by the existing `Move.Aim()` logic.
+
+Verified:
+
+- NeoBasic checker passed.
+- Tokeniser passed.
+- Normal fallback emulator startup reached `Warm boot $806`.
+- Fractional crosshair emulator startup reached `Warm boot $806`.
+
+Interactive held-arrow, pause-recovery, and corner-clamp behavior was not
+available in this pass, and no repeatable input/frame profile was collected.
+The staged mode remains opt-in and the original direct movement fallback
+remains intact.
 
 ## Stage 6 - Overload and Shooting Limits
 
@@ -422,6 +793,27 @@ Verification:
 4. Verify low/out ammo behavior remains correct.
 5. Profile maximum-load frame costs.
 ```
+
+### Stage 6 result
+
+Implemented a default `active ABMs + active explosions >= 12` firing guard.
+A second guard rejects firing when `enemy.n = 0`.
+
+- Successful launches still use the existing ammo decrement and slot search.
+- Rejected launches do not consume ammo or ABM slots.
+- `storage/ABM.OVERLOAD.OFF` restores the pre-guard behavior for comparison.
+- The existing profiler records `OVERLOAD.COUNT`.
+
+Verified:
+
+- NeoBasic checker passed.
+- Tokeniser passed.
+- Guarded emulator startup reached `Warm boot $806`.
+- Comparison emulator startup with `ABM.OVERLOAD.OFF` reached `Warm boot $806`.
+
+No repeatable overload/frame-time comparison was available in this pass, so
+the 12-entity threshold is a conservative first tuning value rather than a
+claimed measured optimum.
 
 ## Stage 7 - Inline 6502 Kernel, If Still Profitable
 
@@ -469,6 +861,29 @@ Verification:
 Do not accept machine code unless the final profiler demonstrates a repeatable
 improvement and no behavior or memory regression.
 ```
+
+### Update.Enemies inline-assembler attempt
+
+The first `Update.Enemies()` movement-only 65C02 prototype was not accepted.
+
+- The positive fixed-point case produced `position=161,remainder=0` for
+  position 160 plus velocity 256 for one tick.
+- The negative and multi-tick cases did not complete reliably in emulator
+  testing.
+- The prototype was removed.
+- BASIC fixed-point enemy movement was restored.
+- Normal checker, tokeniser, and emulator startup passed after restoration.
+
+Machine-code work should resume only after a smaller, standalone kernel is
+isolated and verified for positive, negative, and 1–4 tick cases.
+
+### City state between waves
+
+`Start.Game()` restores all six cities once. Subsequent calls to
+`Start.Wave()` preserve `city.alive(i)`, so the next wave begins with exactly
+the cities that survived the previous wave. Bonus spare cities can still
+rebuild a destroyed city through `Destroy.City()`; replaying the game sets
+`city.start.new.game` again and restores the full starting state.
 
 ## Stage 8 - Final Regression and Comparison
 

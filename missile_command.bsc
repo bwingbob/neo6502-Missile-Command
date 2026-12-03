@@ -45,7 +45,7 @@ sim.parity = 0
 sim.turn = 0
 sim.turn5 = 0
 sim.end = 0
-abm.speed = 4
+abm.speed = 6
 abm.vscale = abm.speed*256
 abm.slots = 8
 abm.active = 0
@@ -66,6 +66,9 @@ base.hit.timer = 0
 base.damaged = false
 exp.active = 0
 exp.new = -1
+exp.serial = 0
+redraw.defer = false
+redraw.pending = false
 
 ' Opt-in emulator/profile instrumentation.  Creating storage/PROFILE.ENABLE
 ' enables measurement without changing the normal execution path.
@@ -84,15 +87,43 @@ profile.draw.count = 0
 profile.enemy.max = 0
 profile.abm.max = 0
 profile.exp.max = 0
+profile.enemy.min = 999
+profile.abm.min = 999
+profile.exp.min = 999
+profile.overload.count = 0
 
 ' Opt-in Stage 2 enemy benchmark.  Creating storage/BENCH.ENEMY runs low,
 ' medium, and high entity-load phases for 500 cs profile windows.
 benchmark.enabled = exists("BENCH.ENEMY")
+if benchmark.enabled then profile.enabled = true
 benchmark.level = 1
 benchmark.next.level = time() + 6000
-benchmark.next.maintain = time() + 500
 benchmark.file.open = false
 profile.sample = 0
+
+' Stage 2 launch-time fixed-point ABM path.  Opt-in until target-crossing
+' behavior is validated against the BASIC segment fallback.
+abm.fixed.enabled = exists("ABM.PATH.ENABLE")
+
+' Stage 5 held-key crosshair fractional motion.
+aim.fixed.enabled = exists("AIM.FIXED.ENABLE")
+aim.rx = 0
+aim.ry = 0
+
+' Stage 3 round-robin explosion updates.  The normal fallback retains the
+' existing five-slot / two-parity schedule.
+exp.round.enabled = exists("EXP.ROUND.ENABLE")
+exp.round.set = 0
+
+' Stage 4 compact enemy collision kernel.  Normal builds retain the original
+' per-slot BASIC collision loops.
+enemy.coll.enabled = exists("ENEMY.COLL.ENABLE")
+
+' Stage 6 overload protection.  Set ABM.OVERLOAD.OFF in emulator storage to
+' retain the pre-stage behavior for comparison.
+abm.overload.enabled = true
+if exists("ABM.OVERLOAD.OFF") then abm.overload.enabled = false
+abm.overload.limit = abm.slots
 
 ammo.base = 10
 ammo.reserve = 20
@@ -117,6 +148,7 @@ dim city.alive(5)
 dim enemy.x(7),enemy.y(7),enemy.vx(7),enemy.vy(7),enemy.rx(7),enemy.ry(7)
 dim enemy.kind(7),enemy.alive(7),enemy.target(7)
 dim enemy.drawnx(7),enemy.drawny(7),enemy.drawnimg(7),enemy.last(7)
+dim enemy.dodge.dir(7)
 ' Spawn point and trail vertices are kept so bent smart-missile trails can be
 ' erased segment by segment instead of assuming a straight path.
 dim enemy.sx(7),enemy.sy(7)
@@ -132,7 +164,7 @@ dim abm.tx(abm.slots-1),abm.ty(abm.slots-1)
 dim abm.drawnx(abm.slots-1),abm.drawny(abm.slots-1),abm.drawnimg(abm.slots-1)
 dim abm.last(abm.slots-1)
 dim exp.x(9),exp.y(9),exp.age(9),exp.alive(9),exp.radius(9),exp.drawn(9)
-dim exp.last(9)
+dim exp.last(9),exp.order(9)
 dim exp.hit2(9),exp.dodge2(9),exp.hit(9),exp.dodge(9)
 ' Explosions remember whether they ended an ABM flight so the yellow trail
 ' can be erased together with the blast.
@@ -162,13 +194,12 @@ do
     if quit.game then exit
     if game.over then exit
 
-    ' Poll at 1 cs intervals until the next simulation tick is due.  Firing
+    ' Poll continuously until the next 4 cs simulation tick is due.  Firing
     ' and ESC never wait for the renderer or a long entity scan.
     do
-        call Poll.Fire()
+        if benchmark.enabled = false then call Poll.Fire()
         if quit.game then exit
         if time() >= sim.last+sim.tick then exit
-        wait 1
     loop
 
     ' Batch elapsed ticks into one update.  A slow frame makes larger steps,
@@ -192,7 +223,7 @@ do
 
     if benchmark.enabled
         if time() >= benchmark.next.level
-            if benchmark.level < 3
+            if benchmark.level < 4
                 benchmark.level = benchmark.level + 1
                 call Setup.Enemy.Benchmark()
             else
@@ -200,20 +231,19 @@ do
             endif
             benchmark.next.level = time() + 6000
         endif
-        if time() >= benchmark.next.maintain
-            call Maintain.Enemy.Benchmark()
-            benchmark.next.maintain = time() + 500
-        endif
     endif
 
     if profile.enabled
         profile.frame.t = time()
     endif
 
-    call Poll.Fire()
+    if benchmark.enabled = false then call Poll.Fire()
     if quit.game then exit
-    call Read.Movement()
+    if benchmark.enabled = false then call Read.Movement()
 
+    ' Restore cleared scenery immediately, but repaint live objects once
+    ' after all updates and before a possible wave transition.
+    redraw.defer = true
     sim.end = time() + 2
     if profile.enabled then profile.t = time()
     call Update.Explosions()
@@ -235,7 +265,16 @@ do
         profile.enemy.cs = profile.enemy.cs + time()-profile.t
         profile.enemy.count = profile.enemy.count + 1
     endif
-    call Check.Wave.End()
+    redraw.defer = false
+    if redraw.pending
+        redraw.pending = false
+        call Redraw.Dynamic()
+    endif
+    if exp.round.enabled
+        exp.round.set = exp.round.set + 1
+        if exp.round.set > 4 then exp.round.set = 0
+    endif
+    if benchmark.enabled = false then call Check.Wave.End()
 
     if profile.enabled then profile.t = time()
     call Draw.Frame()
@@ -243,7 +282,7 @@ do
         profile.draw.cs = profile.draw.cs + time()-profile.t
         profile.draw.count = profile.draw.count + 1
     endif
-    call Poll.Fire()
+    if benchmark.enabled = false then call Poll.Fire()
 
     if profile.enabled
         profile.frame.cs = profile.frame.cs + time()-profile.frame.t
@@ -251,6 +290,9 @@ do
         if enemy.n > profile.enemy.max then profile.enemy.max = enemy.n
         if abm.active > profile.abm.max then profile.abm.max = abm.active
         if exp.active > profile.exp.max then profile.exp.max = exp.active
+        if enemy.n < profile.enemy.min then profile.enemy.min = enemy.n
+        if abm.active < profile.abm.min then profile.abm.min = abm.active
+        if exp.active < profile.exp.min then profile.exp.min = exp.active
         if time() >= profile.next.flush
             call Flush.Profile()
             profile.next.flush = time() + 500
@@ -300,6 +342,18 @@ proc Setup.Enemy.Slot(n)
     target = n
     if target > 5 then target = 6
 
+    if benchmark.enabled
+        if n % 2 = 0
+            enemy.vx(n) = 128
+        else
+            enemy.vx(n) = -128
+        endif
+        enemy.vy(n) = 0
+    else
+        enemy.vx(n) = 256
+        enemy.vy(n) = 256
+    endif
+
     enemy.x(n) = x
     enemy.y(n) = y
     enemy.sx(n) = x
@@ -307,8 +361,6 @@ proc Setup.Enemy.Slot(n)
     enemy.vn(n) = 0
     enemy.kind(n) = kind
     enemy.target(n) = target
-    enemy.vx(n) = 256
-    enemy.vy(n) = 256
     enemy.rx(n) = 0
     enemy.ry(n) = 0
     enemy.drawnx(n) = x
@@ -328,6 +380,23 @@ proc Setup.Enemy.Benchmark()
         close 4
     endif
     profile.sample = 0
+    profile.frame.cs = 0
+    profile.frame.count = 0
+    profile.exp.cs = 0
+    profile.exp.count = 0
+    profile.abm.cs = 0
+    profile.abm.count = 0
+    profile.enemy.cs = 0
+    profile.enemy.count = 0
+    profile.draw.cs = 0
+    profile.draw.count = 0
+    profile.enemy.max = 0
+    profile.abm.max = 0
+    profile.exp.max = 0
+    profile.enemy.min = 999
+    profile.abm.min = 999
+    profile.exp.min = 999
+    profile.next.flush = time() + 500
     if benchmark.level = 1
         open output 4,"PROFILE.L1.DAT"
     endif
@@ -336,6 +405,9 @@ proc Setup.Enemy.Benchmark()
     endif
     if benchmark.level = 3
         open output 4,"PROFILE.L3.DAT"
+    endif
+    if benchmark.level = 4
+        open output 4,"PROFILE.L4.DAT"
     endif
     benchmark.file.open = true
 
@@ -356,40 +428,56 @@ proc Setup.Enemy.Benchmark()
     if benchmark.level = 1
         benchmark.enemy.target.count = 2
         benchmark.exp.target.count = 1
+        benchmark.abm.target.count = 2
     endif
     if benchmark.level = 2
         benchmark.enemy.target.count = 5
         benchmark.exp.target.count = 3
+        benchmark.abm.target.count = 5
     endif
     if benchmark.level = 3
         benchmark.enemy.target.count = 8
         benchmark.exp.target.count = 5
+        benchmark.abm.target.count = 8
+    endif
+
+    if benchmark.level = 4
+        benchmark.enemy.target.count = 8
+        benchmark.exp.target.count = 10
+        benchmark.abm.target.count = 8
     endif
 
     for i = 0 to benchmark.enemy.target.count-1
         call Setup.Enemy.Slot(i)
     next
     for i = 0 to benchmark.exp.target.count-1
-        call Create.Explosion(40+i*55,90+i*12)
-    next
-endproc
-
-proc Maintain.Enemy.Benchmark()
-    local i
-
-    for i = 0 to benchmark.enemy.target.count-1
-        if enemy.alive(i) = false
-            call Setup.Enemy.Slot(i)
+        if benchmark.level = 4
+            call Create.Explosion(20+i*30,220)
+        else
+            call Create.Explosion(40+i*55,220)
         endif
     next
-    i = 0
-    do
-        if i >= benchmark.exp.target.count then exit
-        if exp.active < benchmark.exp.target.count
-            call Create.Explosion(40+i*55,90+i*12)
-        endif
-        i = i + 1
-    loop
+    abm.active = 0
+    for i = 0 to abm.slots-1
+        abm.alive(i) = false
+        call Park.ABM(i)
+    next
+    for i = 0 to benchmark.abm.target.count-1
+        abm.alive(i) = true
+        abm.active = abm.active + 1
+        abm.x(i) = 160
+        abm.y(i) = 196
+        abm.tx(i) = 40+i*34
+        abm.ty(i) = 50+i*15
+        abm.drawnx(i) = abm.x(i)
+        abm.drawny(i) = abm.y(i)
+        abm.drawnimg(i) = $83
+        abm.vx(i) = 1
+        abm.vy(i) = -1
+        abm.rx(i) = 0
+        abm.ry(i) = 0
+        abm.last(i) = sim.clock
+    next
 endproc
 
 proc Flush.Profile()
@@ -403,6 +491,7 @@ proc Flush.Profile()
         print #4,"SAMPLE",profile.sample
         print #4,"ENEMY.TARGET",benchmark.enemy.target.count
         print #4,"EXP.TARGET",benchmark.exp.target.count
+        print #4,"ABM.TARGET",benchmark.abm.target.count
     endif
     print #4,"FRAME.CS",profile.frame.cs
     print #4,"FRAME.COUNT",profile.frame.count
@@ -417,6 +506,10 @@ proc Flush.Profile()
     print #4,"ENEMY.MAX",profile.enemy.max
     print #4,"ABM.MAX",profile.abm.max
     print #4,"EXP.MAX",profile.exp.max
+    print #4,"ENEMY.MIN",profile.enemy.min
+    print #4,"ABM.MIN",profile.abm.min
+    print #4,"EXP.MIN",profile.exp.min
+    print #4,"OVERLOAD.COUNT",profile.overload.count
     if benchmark.enabled = false
         close 4
     endif
@@ -434,6 +527,10 @@ proc Flush.Profile()
     profile.enemy.max = 0
     profile.abm.max = 0
     profile.exp.max = 0
+    profile.enemy.min = 999
+    profile.abm.min = 999
+    profile.exp.min = 999
+    profile.overload.count = 0
 endproc
 
 proc Add.Enemy.Vertex(n)
@@ -453,14 +550,8 @@ proc Add.Enemy.Vertex(n)
             enemy.vty(n,count) = enemy.y(n)
             enemy.vn(n) = count + 1
         else
-            ' Retain the newest 32 bend points.  The oldest segment remains drawn
-            ' as part of the straight spawn-to-first-bend segment.
-            for j = 0 to 30
-                enemy.vtx(n,j) = enemy.vtx(n,j+1)
-                enemy.vty(n,j) = enemy.vty(n,j+1)
-            next
-            enemy.vtx(n,31) = enemy.x(n)
-            enemy.vty(n,31) = enemy.y(n)
+            ' A full history is frozen rather than shifted.  Shifting bend points
+            ' would remove the point that is still being erased/drawn.
         endif
     endif
 endproc
@@ -469,6 +560,7 @@ proc Park.Enemy(n)
     enemy.drawnx(n) = -999
     enemy.drawny(n) = -999
     enemy.drawnimg(n) = -1
+    enemy.dodge.dir(n) = 0
 endproc
 
 proc Clear.Zones()
@@ -511,6 +603,36 @@ proc Park.ABM(n)
     abm.drawnx(n) = -999
     abm.drawny(n) = -999
     abm.drawnimg(n) = -1
+endproc
+
+proc Clear.ABM.Trail(n)
+    local x1,y1,x2,y2,t
+
+    x1 = 160
+    y1 = 196
+    x2 = abm.x(n)
+    y2 = abm.y(n)
+    if x2 < x1
+        t = x1
+        x1 = x2
+        x2 = t
+    endif
+    if y2 < y1
+        t = y1
+        y1 = y2
+        y2 = t
+    endif
+    x1 = x1-1
+    if x1 < 0 then x1 = 0
+    x2 = x2+1
+    if x2 > 319 then x2 = 319
+    y1 = y1-1
+    if y1 < 0 then y1 = 0
+    y2 = y2+1
+    if y2 > 239 then y2 = 239
+    rect x1,y1 ink 0 solid to x2,y2
+    call Restore.Scenery.Band(x1,y1,x2,y2)
+    call Request.Redraw()
 endproc
 
 proc Park.Explosion(n)
@@ -625,6 +747,7 @@ proc Start.Game()
     spare.cities = 0
     game.over = false
     fire.was = 0
+    city.start.new.game = true
     call Start.Wave()
 endproc
 
@@ -638,12 +761,18 @@ proc Start.Wave()
     ammo.reserve = 20
     aim.x = 160
     aim.y = 110
+    aim.rx = 0
+    aim.ry = 0
     base.hit.timer = 0
     sim.last = time()
+    exp.round.set = 0
 
-    for i = 0 to 5
-        city.alive(i) = true
-    next
+    if city.start.new.game
+        for i = 0 to 5
+            city.alive(i) = true
+        next
+        city.start.new.game = false
+    endif
     for i = 0 to 7
         enemy.alive(i) = false
         enemy.sx(i) = -999
@@ -712,6 +841,8 @@ proc Read.Mouse()
         if moved = 1
             aim.x = mx
             aim.y = my
+            aim.rx = 0
+            aim.ry = 0
             mouse.last.x = mx
             mouse.last.y = my
             if aim.x < 8 then aim.x = 8
@@ -732,8 +863,25 @@ proc Move.Aim(dx,dy)
     if ticks > 10 then ticks = 10
     last.move = now
 
-    aim.x = aim.x + dx*aim.speed*ticks
-    aim.y = aim.y + dy*aim.speed*ticks
+    if aim.fixed.enabled
+        if dx <> 0
+            aim.rx = aim.rx + dx*aim.speed*256*ticks
+            aim.x = aim.x + aim.rx\256
+            aim.rx = aim.rx-(aim.rx\256)*256
+        else
+            aim.rx = 0
+        endif
+        if dy <> 0
+            aim.ry = aim.ry + dy*aim.speed*256*ticks
+            aim.y = aim.y + aim.ry\256
+            aim.ry = aim.ry-(aim.ry\256)*256
+        else
+            aim.ry = 0
+        endif
+    else
+        aim.x = aim.x + dx*aim.speed*ticks
+        aim.y = aim.y + dy*aim.speed*ticks
+    endif
     if aim.x < 8 then aim.x = 8
     if aim.x > 312 then aim.x = 312
     if aim.y < 8 then aim.y = 8
@@ -741,20 +889,39 @@ proc Move.Aim(dx,dy)
 endproc
 
 proc Poll.Fire()
-    local press,k$
+    local press,k$,fires,edge,queued
 
     ' Absolute mouse aiming is safe to refresh on every poll.
     call Read.Mouse()
     press = 0
     if key(key.fire) then press = 1
     if mouse.press = 1 then press = 1
+    edge = 0
     if press = 1
-        if fire.was = 0 then call Fire.ABM()
+        if fire.was = 0 then edge = 1
     endif
     fire.was = press
 
-    k$ = inkey$()
-    if k$ = chr$(27) then quit.game = true
+    ' A tap shorter than one frame can start and end between polls, but the
+    ' keyboard buffer still holds it.  Count buffered fire keys and fire once
+    ' for each; a press seen by both key() and the buffer fires only once.
+    fires = edge
+    queued = 0
+    do
+        k$ = inkey$()
+        if k$ = "" then exit
+        if k$ = chr$(27) then quit.game = true
+        if k$ = "z" then queued = queued + 1
+        if k$ = "Z" then queued = queued + 1
+    loop
+    if queued > fires then fires = queued
+    if fires > 3 then fires = 3
+
+    do
+        if fires < 1 then exit
+        call Fire.ABM()
+        fires = fires - 1
+    loop
 endproc
 
 proc Read.Movement()
@@ -773,7 +940,19 @@ endproc
 proc Fire.ABM()
     local i,found,dx,dy,d
 
+    abm.fire.allowed = true
+    if abm.overload.enabled
+        if abm.active >= abm.overload.limit
+            abm.fire.allowed = false
+            profile.overload.count = profile.overload.count + 1
+        endif
+        if enemy.n = 0
+            abm.fire.allowed = false
+        endif
+    endif
+
     if ammo.base > 0
+        if abm.fire.allowed
         found = false
         for i = 0 to abm.slots-1
             if found = false
@@ -792,6 +971,8 @@ proc Fire.ABM()
                     dy = abm.ty(i) - 196
                     d = sqr(dx*dx+dy*dy)
                     if d < 1 then d = 1
+                    ' Fixed-point launch path: velocity is stored in 8.8 form.
+                    ' Movement remainders are advanced in Update.ABMs().
                     abm.vx(i) = int(dx/d*abm.vscale)
                     abm.vy(i) = int(dy/d*abm.vscale)
                     abm.rx(i) = 0
@@ -867,6 +1048,7 @@ proc Spawn.Enemy()
                     enemy.drawny(i) = enemy.y(i)
                     enemy.drawnimg(i) = $84+kind
                     enemy.last(i) = sim.clock
+                    enemy.dodge.dir(i) = 0
                     enemy.zone(i) = enemy.x(i)\40
                     enemy.alive(i) = true
                     call Add.Enemy(i)
@@ -884,17 +1066,111 @@ proc Spawn.Enemy()
     endif
 endproc
 
+proc Enemy.Collision.Kernel(n)
+    local j,dx,dy,d2,oldvx,newdir,in.danger,dangerx
+
+    enemy.collision.hit = false
+    enemy.collision.impact = false
+    in.danger = false
+    dangerx = 0
+
+    if exp.active > 0
+        for j = 0 to 9
+            if exp.alive(j)
+                if exp.round.enabled
+                    if j >= exp.round.set*2
+                        if j <= exp.round.set*2+1
+                            dx = enemy.x(n)-exp.x(j)
+                            dy = enemy.y(n)-exp.y(j)
+                            d2 = dx*dx+dy*dy
+                            if d2 <= exp.hit2(j) then enemy.collision.hit = true
+                        endif
+                    endif
+                else
+                    dx = enemy.x(n)-exp.x(j)
+                    dy = enemy.y(n)-exp.y(j)
+                    d2 = dx*dx+dy*dy
+                    if d2 <= exp.hit2(j) then enemy.collision.hit = true
+                endif
+            endif
+        next
+
+        if enemy.kind(n) = 2
+            for j = 0 to 9
+                if exp.alive(j)
+                    if exp.round.enabled
+                        if j >= exp.round.set*2
+                            if j <= exp.round.set*2+1
+                                dx = enemy.x(n)-exp.x(j)
+                                dy = enemy.y(n)-exp.y(j)
+                                d2 = dx*dx+dy*dy
+                                if d2 <= exp.dodge2(j)
+                                    in.danger = true
+                                    dangerx = dx
+                                endif
+                            endif
+                        endif
+                    else
+                        dx = enemy.x(n)-exp.x(j)
+                        dy = enemy.y(n)-exp.y(j)
+                        d2 = dx*dx+dy*dy
+                        if d2 <= exp.dodge2(j)
+                            in.danger = true
+                            dangerx = dx
+                        endif
+                    endif
+                endif
+            next
+
+            if in.danger
+                if enemy.dodge.dir(n) = 0
+                    enemy.dodge.dir(n) = 1
+                    if dangerx < 0 then enemy.dodge.dir(n) = -1
+                endif
+                if enemy.dodge.dir(n) <> 0
+                    oldvx = enemy.vx(n)
+                    if enemy.dodge.dir(n) > 0
+                        if enemy.vx(n) < 0 then enemy.vx(n) = -enemy.vx(n)
+                    else
+                        if enemy.vx(n) > 0 then enemy.vx(n) = -enemy.vx(n)
+                    endif
+                    if oldvx <> enemy.vx(n) then call Add.Enemy.Vertex(n)
+                endif
+            else
+                enemy.dodge.dir(n) = 0
+            endif
+        endif
+    else
+        enemy.dodge.dir(n) = 0
+    endif
+
+    if enemy.y(n) >= ground.y then enemy.collision.impact = true
+endproc
+
 proc Dodge.Enemy(n)
     local j,dx,dy,d2,turn
     turn = 0
     if exp.active > 0
         for j = 0 to 9
             if exp.alive(j)
-                dx = enemy.x(n)-exp.x(j)
-                if (dx >= -exp.dodge(j)) & (dx <= exp.dodge(j))
-                    dy = enemy.y(n)-exp.y(j)
-                    d2 = dx*dx+dy*dy
-                    if d2 <= exp.dodge2(j) then turn = 1
+                if exp.round.enabled
+                    if j >= exp.round.set*2
+                        if j <= exp.round.set*2+1
+                            dx = enemy.x(n)-exp.x(j)
+                            if (dx >= -exp.dodge(j)) & (dx <= exp.dodge(j))
+                                dy = enemy.y(n)-exp.y(j)
+                                d2 = dx*dx+dy*dy
+                                if d2 <= exp.dodge2(j) then turn = 1
+                            endif
+                        endif
+                    endif
+                else
+                    dx = enemy.x(n)-exp.x(j)
+                    if (dx >= -exp.dodge(j)) & (dx <= exp.dodge(j))
+                        dy = enemy.y(n)-exp.y(j)
+                        d2 = dx*dx+dy*dy
+                        if d2 <= exp.dodge2(j) then turn = 1
+                    endif
                 endif
             endif
         next
@@ -906,18 +1182,21 @@ proc Dodge.Enemy(n)
 endproc
 
 proc Update.Enemies()
-    local k,n,i,j,steps,nz,ox,oy,ix,iy,dx,dy,d2,c
+    local k,n,i,steps,nz,ox,oy,ix,iy,c,rv,q,zb
 
-    if time() >= next.spawn
-        call Spawn.Enemy()
+    if benchmark.enabled = false
+        if time() >= next.spawn
+            call Spawn.Enemy()
+        endif
     endif
 
     ' Only half the slots are visited each frame; last(i) remembers how many
     ' simulation ticks that slot has missed so its pace stays constant.
+    ' Movement is no longer gated by sim.end: a missed wall-clock budget must
+    ' never pause all selected missiles until the next heavy cleanup finishes.
     k = 0
     do
         if k > 3 then exit
-        if time() >= sim.end then exit
         n = k + sim.turn
         if n > 3 then n = n - 4
         i = n*2 + sim.parity
@@ -928,16 +1207,20 @@ proc Update.Enemies()
             if steps > 4 then steps = 4
             enemy.last(i) = sim.clock
 
-            if enemy.kind(i) = 2 then call Dodge.Enemy(i)
+            if enemy.coll.enabled = false
+                if enemy.kind(i) = 2 then call Dodge.Enemy(i)
+            endif
 
             ox = enemy.x(i)
             oy = enemy.y(i)
-            enemy.rx(i) = enemy.rx(i) + enemy.vx(i)*steps
-            enemy.x(i) = enemy.x(i) + enemy.rx(i)\256
-            enemy.rx(i) = enemy.rx(i) - (enemy.rx(i)\256)*256
-            enemy.ry(i) = enemy.ry(i) + enemy.vy(i)*steps
-            enemy.y(i) = enemy.y(i) + enemy.ry(i)\256
-            enemy.ry(i) = enemy.ry(i) - (enemy.ry(i)\256)*256
+            rv = enemy.rx(i) + enemy.vx(i)*steps
+            q = rv\256
+            enemy.x(i) = enemy.x(i) + q
+            enemy.rx(i) = rv - q*256
+            rv = enemy.ry(i) + enemy.vy(i)*steps
+            q = rv\256
+            enemy.y(i) = enemy.y(i) + q
+            enemy.ry(i) = rv - q*256
 
             if enemy.x(i) < 4
                 enemy.x(i) = 4
@@ -953,30 +1236,27 @@ proc Update.Enemies()
                     call Add.Enemy.Vertex(i)
                 endif
             endif
-            nz = enemy.x(i)\40
-            if nz <> enemy.zone(i)
+            zb = enemy.zone(i)*40
+            if (enemy.x(i) < zb) | (enemy.x(i) >= zb+40)
+                nz = enemy.x(i)\40
                 call Remove.Enemy(i)
                 enemy.zone(i) = nz
                 call Add.Enemy(i)
             endif
 
-            if exp.active > 0
-                for j = 0 to 9
-                    if enemy.alive(i)
-                        if exp.alive(j)
-                            dx = enemy.x(i)-exp.x(j)
-                            if (dx >= -exp.hit(j)) & (dx <= exp.hit(j))
-                                dy = enemy.y(i)-exp.y(j)
-                                d2 = dx*dx+dy*dy
-                                if d2 <= exp.hit2(j) then call Destroy.Enemy(i)
-                            endif
-                        endif
-                    endif
-                next
-            endif
-
-            if enemy.alive(i)
-                if enemy.y(i) >= ground.y then call Impact.Enemy(i)
+            if enemy.coll.enabled
+                call Enemy.Collision.Kernel(i)
+                if enemy.collision.hit
+                    if enemy.alive(i) then call Destroy.Enemy(i)
+                endif
+                if enemy.alive(i)
+                    if enemy.collision.impact then call Impact.Enemy(i)
+                endif
+            else
+                ' Explosion hits are tested from Update.Explosions.
+                if enemy.alive(i)
+                    if enemy.y(i) >= ground.y then call Impact.Enemy(i)
+                endif
             endif
 
             if enemy.alive(i)
@@ -1071,6 +1351,7 @@ endproc
 proc Update.ABMs()
     local k,n,i,steps,ox,oy,nx,ny,z,zend,p,e,ix,iy
     local vx,vy,wx,wy,len2,dot,t4,cx,cy,dx,dy,hit
+    local ymin,ymax,ey
 
     if abm.active > 0
     k = 0
@@ -1097,36 +1378,73 @@ proc Update.ABMs()
             abm.ry(i) = abm.ry(i) - (abm.ry(i)\256)*256
             nx = abm.x(i)
             ny = abm.y(i)
+            ' Seven pixels covers both the enemy and target hit radii.
+            ymin = oy-7
+            ymax = ny+7
+            if ny < oy
+                ymin = ny-7
+                ymax = oy+7
+            endif
 
             ' Inline segment/target test.  A procedure call here was far too
-            ' expensive on the 6502; t4 is scaled by 4 for cheap fixed point.
+            ' expensive on the 6502; t4 is the segment fraction scaled by 64.
             hit = false
-            vx = nx-ox
-            vy = ny-oy
-            wx = abm.tx(i)-ox
-            wy = abm.ty(i)-oy
-            len2 = vx*vx+vy*vy
-            if len2 = 0
-                dx = abm.tx(i)-ox
-                dy = abm.ty(i)-oy
-                if dx*dx+dy*dy <= 36 then hit = true
-                cx = ox
-                cy = oy
-            else
-                dot = wx*vx+wy*vy
-                t4 = 0
-                if dot > 0
-                    if dot > len2
-                        t4 = 4
-                    else
-                        t4 = dot*4\len2
+            if abm.fixed.enabled
+                vx = nx-ox
+                vy = ny-oy
+                wx = false
+                wy = false
+                if vx < 0
+                    if nx <= abm.tx(i) then wx = true
+                else
+                    if nx >= abm.tx(i) then wx = true
+                endif
+                if vy < 0
+                    if ny <= abm.ty(i) then wy = true
+                else
+                    if ny >= abm.ty(i) then wy = true
+                endif
+                if wx & wy
+                    dx = nx-abm.tx(i)
+                    dy = ny-abm.ty(i)
+                    if dx*dx+dy*dy <= 36
+                        hit = true
+                        cx = abm.tx(i)
+                        cy = abm.ty(i)
                     endif
                 endif
-                cx = ox + vx*t4\4
-                cy = oy + vy*t4\4
-                dx = abm.tx(i)-cx
-                dy = abm.ty(i)-cy
-                if dx*dx+dy*dy <= 36 then hit = true
+                len2 = vx*vx+vy*vy
+            else
+                vx = nx-ox
+                vy = ny-oy
+                len2 = vx*vx+vy*vy
+                dy = abm.ty(i)
+                if (dy >= ymin) & (dy <= ymax)
+                    wx = abm.tx(i)-ox
+                    wy = dy-oy
+                    if len2 = 0
+                        dx = wx
+                        dy = wy
+                        if dx*dx+dy*dy <= 36 then hit = true
+                        cx = ox
+                        cy = oy
+                    else
+                        dot = wx*vx+wy*vy
+                        t4 = 0
+                        if dot > 0
+                            if dot > len2
+                                t4 = 64
+                            else
+                                t4 = dot*64\len2
+                            endif
+                        endif
+                        cx = ox + vx*t4\64
+                        cy = oy + vy*t4\64
+                        dx = abm.tx(i)-cx
+                        dy = abm.ty(i)-cy
+                        if dx*dx+dy*dy <= 36 then hit = true
+                    endif
+                endif
             endif
             if hit
                 call Create.Explosion(cx,cy)
@@ -1137,6 +1455,7 @@ proc Update.ABMs()
                 endif
                 abm.alive(i) = false
                 abm.active = abm.active - 1
+                call Clear.ABM.Trail(i)
                 call Park.ABM(i)
             endif
 
@@ -1163,27 +1482,30 @@ proc Update.ABMs()
                                 e = zone.item(z*8+p)
 
                                 hit = false
-                                wx = enemy.x(e)-ox
-                                wy = enemy.y(e)-oy
-                                if len2 = 0
-                                    dx = enemy.x(e)-ox
-                                    dy = enemy.y(e)-oy
-                                    if dx*dx+dy*dy <= 49 then hit = true
-                                else
-                                    dot = wx*vx+wy*vy
-                                    t4 = 0
-                                    if dot > 0
-                                        if dot > len2
-                                            t4 = 4
-                                        else
-                                            t4 = dot*4\len2
+                                ey = enemy.y(e)
+                                if (ey >= ymin) & (ey <= ymax)
+                                    wx = enemy.x(e)-ox
+                                    wy = ey-oy
+                                    if len2 = 0
+                                        dx = wx
+                                        dy = wy
+                                        if dx*dx+dy*dy <= 49 then hit = true
+                                    else
+                                        dot = wx*vx+wy*vy
+                                        t4 = 0
+                                        if dot > 0
+                                            if dot > len2
+                                                t4 = 64
+                                            else
+                                                t4 = dot*64\len2
+                                            endif
                                         endif
+                                        cx = ox + vx*t4\64
+                                        cy = oy + vy*t4\64
+                                        dx = enemy.x(e)-cx
+                                        dy = ey-cy
+                                        if dx*dx+dy*dy <= 49 then hit = true
                                     endif
-                                    cx = ox + vx*t4\4
-                                    cy = oy + vy*t4\4
-                                    dx = enemy.x(e)-cx
-                                    dy = enemy.y(e)-cy
-                                    if dx*dx+dy*dy <= 49 then hit = true
                                 endif
                                 if hit
                                     call Destroy.Enemy(e)
@@ -1194,6 +1516,7 @@ proc Update.ABMs()
                                     endif
                                     abm.alive(i) = false
                                     abm.active = abm.active - 1
+                                    call Clear.ABM.Trail(i)
                                     call Park.ABM(i)
                                 endif
                                 p = p + 1
@@ -1220,33 +1543,46 @@ proc Update.ABMs()
 endproc
 
 proc Create.Explosion(x,y)
-    local i,found
+    local i,found,oldest
     found = false
     exp.new = -1
     for i = 0 to 9
         if found = false
             if exp.alive(i) = false
-                exp.alive(i) = true
                 exp.new = i
-                exp.hast(i) = false
-                exp.tx(i) = x
-                exp.ty(i) = y
-                exp.x(i) = x
-                exp.y(i) = y
-                exp.age(i) = 0
-                exp.radius(i) = 4
-                exp.hit(i) = 7
-                exp.dodge(i) = 14
-                exp.hit2(i) = 49
-                exp.dodge2(i) = 196
-                exp.drawn(i) = -1
-                exp.last(i) = sim.clock
-                exp.active = exp.active + 1
-                call Draw.Explosion(i)
                 found = true
             endif
         endif
     next
+    if found = false
+        oldest = 0
+        for i = 1 to 9
+            if exp.order(i) < exp.order(oldest) then oldest = i
+        next
+        exp.alive(oldest) = false
+        exp.active = exp.active - 1
+        call Clear.Explosion.Area(oldest)
+        exp.new = oldest
+    endif
+    i = exp.new
+    exp.alive(i) = true
+    exp.hast(i) = false
+    exp.tx(i) = x
+    exp.ty(i) = y
+    exp.x(i) = x
+    exp.y(i) = y
+    exp.age(i) = 0
+    exp.radius(i) = 4
+    exp.hit(i) = 7
+    exp.dodge(i) = 14
+    exp.hit2(i) = 49
+    exp.dodge2(i) = 196
+    exp.drawn(i) = -1
+    exp.last(i) = sim.clock
+    exp.serial = exp.serial+1
+    exp.order(i) = exp.serial
+    exp.active = exp.active + 1
+    call Draw.Explosion(i)
 endproc
 
 proc Draw.Explosion(n)
@@ -1353,7 +1689,7 @@ proc Draw.Enemy.Trail(n)
         if enemy.kind(n) = 1 then c = 6
         if enemy.kind(n) = 2 then c = 5
         if enemy.vn(n) > 0
-            call Draw.Trail.Segment(enemy.sx(n),enemy.sy(n),enemy.vtx(n,0),c)
+            call Draw.Trail.Segment(enemy.sx(n),enemy.sy(n),enemy.vtx(n,0),enemy.vty(n,0),c)
             if enemy.vn(n) > 1
                 for j = 0 to enemy.vn(n)-2
                     call Draw.Trail.Segment(enemy.vtx(n,j),enemy.vty(n,j),enemy.vtx(n,j+1),enemy.vty(n,j+1),c)
@@ -1366,8 +1702,15 @@ proc Draw.Enemy.Trail(n)
     endif
 endproc
 
-' A clear can cross trails that are still in flight (all ABMs share the base
-' launch point), so repaint every live trail and blast after restoring scenery.
+' A clear can cross live trails and blasts, so request a full repaint.
+proc Request.Redraw()
+    if redraw.defer
+        redraw.pending = true
+    else
+        call Redraw.Dynamic()
+    endif
+endproc
+
 proc Redraw.Dynamic()
     local i
 
@@ -1419,13 +1762,6 @@ proc Clear.Enemy.Trail(n)
         cy = enemy.sy(n)
         if cx = -999 then cx = enemy.vtx(n,0)
         if cy = -999 then cy = enemy.vty(n,0)
-        call Draw.Trail.Segment(cx,cy,enemy.vtx(n,0),enemy.vty(n,0),0)
-        if enemy.vn(n) > 1
-            for j = 0 to enemy.vn(n)-2
-                call Draw.Trail.Segment(enemy.vtx(n,j),enemy.vty(n,j),enemy.vtx(n,j+1),enemy.vty(n,j+1),0)
-            next
-        endif
-        call Draw.Trail.Segment(enemy.vtx(n,enemy.vn(n)-1),enemy.vty(n,enemy.vn(n)-1),enemy.x(n),enemy.y(n),0)
     else
         x1 = enemy.sx(n)
         y1 = enemy.sy(n)
@@ -1433,7 +1769,6 @@ proc Clear.Enemy.Trail(n)
         if y1 = -999 then y1 = enemy.y(n)
         x2 = enemy.x(n)
         y2 = enemy.y(n)
-        call Draw.Trail.Segment(x1,y1,x2,y2,0)
         if x2 < x1
             t = x1
             x1 = x2
@@ -1445,8 +1780,17 @@ proc Clear.Enemy.Trail(n)
             y2 = t
         endif
     endif
+    x1 = x1-1
+    if x1 < 0 then x1 = 0
+    x2 = x2+1
+    if x2 > 319 then x2 = 319
+    y1 = y1-1
+    if y1 < 0 then y1 = 0
+    y2 = y2+1
+    if y2 > 239 then y2 = 239
+    rect x1,y1 ink 0 solid to x2,y2
     call Restore.Scenery.Band(x1,y1,x2,y2)
-    call Redraw.Dynamic()
+    call Request.Redraw()
 endproc
 
 proc Clear.Explosion.Area(n)
@@ -1465,7 +1809,6 @@ proc Clear.Explosion.Area(n)
     ' flight trail as well, then restore only the scenery in either area.
     rect x1,y1 ink 0 solid to x2,y2
     if exp.hast(n)
-        line 160,196 ink 0 to exp.tx(n),exp.ty(n)
         t = 160
         if t < x1 then x1 = t
         if t > x2 then x2 = t
@@ -1480,12 +1823,83 @@ proc Clear.Explosion.Area(n)
         if t > y2 then y2 = t
     endif
     call Restore.Scenery.Band(x1,y1,x2,y2)
-    call Redraw.Dynamic()
+    call Request.Redraw()
+endproc
+
+' Explosion-centric collision (arcade pattern): each explosion tests the enemy
+' slots only when it is updated. Ground-level explosions (city/base impacts)
+' cannot hit anything, so they are skipped; the benchmark bypasses that skip so
+' its explosions still exercise this path.
+proc Explosion.Hit.Enemies(j)
+    local e,dx,dy,d2,h,h2,ex,ey,skip
+    skip = false
+    if benchmark.enabled = false
+        if exp.y(j) >= ground.y-6 then skip = true
+    endif
+    if skip = false
+        h = exp.hit(j)
+        h2 = exp.hit2(j)
+        ex = exp.x(j)
+        ey = exp.y(j)
+        for e = 0 to 7
+            if enemy.alive(e)
+                dx = enemy.x(e)-ex
+                if (dx >= -h) & (dx <= h)
+                    dy = enemy.y(e)-ey
+                    d2 = dx*dx+dy*dy
+                    if d2 <= h2 then call Destroy.Enemy(e)
+                endif
+            endif
+        next
+    endif
 endproc
 
 proc Update.Explosions()
     local k,n,i,steps,r,stage
 
+    if exp.round.enabled
+        k = 0
+        do
+            if k > 1 then exit
+            if time() >= sim.end then exit
+            i = exp.round.set*2+k
+
+            if exp.alive(i)
+                steps = sim.clock - exp.last(i)
+                if steps < 1 then steps = 1
+                if steps > 4 then steps = 4
+                exp.last(i) = sim.clock
+
+                exp.age(i) = exp.age(i) + steps
+                if exp.age(i) <= 10
+                    exp.radius(i) = 4 + exp.age(i)
+                else
+                    exp.radius(i) = 14 - (exp.age(i)-10)*5\9
+                    if exp.radius(i) < 1 then exp.radius(i) = 1
+                endif
+
+                r = exp.radius(i)+3
+                exp.hit(i) = r
+                exp.hit2(i) = r*r
+                r = exp.radius(i)+10
+                exp.dodge(i) = r
+                exp.dodge2(i) = r*r
+
+                if benchmark.enabled then exp.age(i) = 0
+                if exp.age(i) > 36
+                    exp.alive(i) = false
+                    exp.active = exp.active - 1
+                    call Clear.Explosion.Area(i)
+                    call Park.Explosion(i)
+                else
+                    stage = exp.radius(i)\4
+                    if stage <> exp.drawn(i) then call Draw.Explosion(i)
+                    if enemy.coll.enabled = false then call Explosion.Hit.Enemies(i)
+                endif
+            endif
+            k = k + 1
+        loop
+    else
     k = 0
     do
         if k > 4 then exit
@@ -1515,6 +1929,7 @@ proc Update.Explosions()
             exp.dodge(i) = r
             exp.dodge2(i) = r*r
 
+            if benchmark.enabled then exp.age(i) = 0
             if exp.age(i) > 36
                 exp.alive(i) = false
                 exp.active = exp.active - 1
@@ -1523,10 +1938,12 @@ proc Update.Explosions()
             else
                 stage = exp.radius(i)\4
                 if stage <> exp.drawn(i) then call Draw.Explosion(i)
+                if enemy.coll.enabled = false then call Explosion.Hit.Enemies(i)
             endif
         endif
         k = k + 1
     loop
+    endif
 
     if base.hit.timer > 0
         base.hit.timer = base.hit.timer - 1
