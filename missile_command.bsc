@@ -67,6 +67,24 @@ base.damaged = false
 exp.active = 0
 exp.new = -1
 
+' Opt-in emulator/profile instrumentation.  Creating storage/PROFILE.ENABLE
+' enables measurement without changing the normal execution path.
+profile.enabled = exists("PROFILE.ENABLE")
+profile.next.flush = time() + 500
+profile.frame.cs = 0
+profile.frame.count = 0
+profile.exp.cs = 0
+profile.exp.count = 0
+profile.abm.cs = 0
+profile.abm.count = 0
+profile.enemy.cs = 0
+profile.enemy.count = 0
+profile.draw.cs = 0
+profile.draw.count = 0
+profile.enemy.max = 0
+profile.abm.max = 0
+profile.exp.max = 0
+
 ammo.base = 10
 ammo.reserve = 20
 status.dirty = true
@@ -159,20 +177,61 @@ do
     sim.turn5 = sim.turn5 + 1
     if sim.turn5 > 4 then sim.turn5 = 0
 
+    if profile.enabled
+        profile.frame.t = time()
+    endif
+
     call Poll.Fire()
     if quit.game then exit
     call Read.Movement()
 
     sim.end = time() + 2
+    if profile.enabled then profile.t = time()
     call Update.Explosions()
+    if profile.enabled
+        profile.exp.cs = profile.exp.cs + time()-profile.t
+        profile.exp.count = profile.exp.count + 1
+    endif
     sim.end = time() + 3
+    if profile.enabled then profile.t = time()
     call Update.ABMs()
+    if profile.enabled
+        profile.abm.cs = profile.abm.cs + time()-profile.t
+        profile.abm.count = profile.abm.count + 1
+    endif
     sim.end = time() + 3
+    if profile.enabled then profile.t = time()
     call Update.Enemies()
+    if profile.enabled
+        profile.enemy.cs = profile.enemy.cs + time()-profile.t
+        profile.enemy.count = profile.enemy.count + 1
+    endif
     call Check.Wave.End()
+
+    if profile.enabled then profile.t = time()
     call Draw.Frame()
+    if profile.enabled
+        profile.draw.cs = profile.draw.cs + time()-profile.t
+        profile.draw.count = profile.draw.count + 1
+    endif
     call Poll.Fire()
+
+    if profile.enabled
+        profile.frame.cs = profile.frame.cs + time()-profile.frame.t
+        profile.frame.count = profile.frame.count + 1
+        if enemy.n > profile.enemy.max then profile.enemy.max = enemy.n
+        if abm.active > profile.abm.max then profile.abm.max = abm.active
+        if exp.active > profile.exp.max then profile.exp.max = exp.active
+        if time() >= profile.next.flush
+            call Flush.Profile()
+            profile.next.flush = time() + 500
+        endif
+    endif
 loop
+
+if profile.enabled
+    call Flush.Profile()
+endif
 
 if score > highscore
     highscore = score
@@ -192,6 +251,39 @@ proc Init.Sprites()
     ' The only sprite is the aiming crosshair.  Cities, the base, missiles,
     ' their trails and explosions all live on the bitmap layer.
     sprite 0 image $80 anchor 5 to aim.x,aim.y
+endproc
+
+proc Flush.Profile()
+    open output 4,"PROFILE.DAT"
+    print #4,"PROFILE.V1"
+    print #4,"FRAME.CS",profile.frame.cs
+    print #4,"FRAME.COUNT",profile.frame.count
+    print #4,"EXP.CS",profile.exp.cs
+    print #4,"EXP.COUNT",profile.exp.count
+    print #4,"ABM.CS",profile.abm.cs
+    print #4,"ABM.COUNT",profile.abm.count
+    print #4,"ENEMY.CS",profile.enemy.cs
+    print #4,"ENEMY.COUNT",profile.enemy.count
+    print #4,"DRAW.CS",profile.draw.cs
+    print #4,"DRAW.COUNT",profile.draw.count
+    print #4,"ENEMY.MAX",profile.enemy.max
+    print #4,"ABM.MAX",profile.abm.max
+    print #4,"EXP.MAX",profile.exp.max
+    close 4
+
+    profile.frame.cs = 0
+    profile.frame.count = 0
+    profile.exp.cs = 0
+    profile.exp.count = 0
+    profile.abm.cs = 0
+    profile.abm.count = 0
+    profile.enemy.cs = 0
+    profile.enemy.count = 0
+    profile.draw.cs = 0
+    profile.draw.count = 0
+    profile.enemy.max = 0
+    profile.abm.max = 0
+    profile.exp.max = 0
 endproc
 
 proc Add.Enemy.Vertex(n)
