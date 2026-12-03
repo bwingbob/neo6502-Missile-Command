@@ -120,7 +120,7 @@ dim enemy.drawnx(7),enemy.drawny(7),enemy.drawnimg(7),enemy.last(7)
 ' Spawn point and trail vertices are kept so bent smart-missile trails can be
 ' erased segment by segment instead of assuming a straight path.
 dim enemy.sx(7),enemy.sy(7)
-dim enemy.vtx(7,127),enemy.vty(7,127),enemy.vn(7)
+dim enemy.vtx(7,31),enemy.vty(7,31),enemy.vn(7)
 ' 40px X zones hold compact buckets of live enemies.  ABMs test only the
 ' buckets near their flight segment.
 dim enemy.zone(7)
@@ -437,12 +437,31 @@ proc Flush.Profile()
 endproc
 
 proc Add.Enemy.Vertex(n)
-    local count
+    local count,j,duplicate
     count = enemy.vn(n)
-    if count < 128
-        enemy.vtx(n,count) = enemy.x(n)
-        enemy.vty(n,count) = enemy.y(n)
-        enemy.vn(n) = count + 1
+    duplicate = false
+    if count > 0
+        if enemy.vtx(n,count-1) = enemy.x(n)
+            if enemy.vty(n,count-1) = enemy.y(n)
+                duplicate = true
+            endif
+        endif
+    endif
+    if duplicate = false
+        if count < 32
+            enemy.vtx(n,count) = enemy.x(n)
+            enemy.vty(n,count) = enemy.y(n)
+            enemy.vn(n) = count + 1
+        else
+            ' Retain the newest 32 bend points.  The oldest segment remains drawn
+            ' as part of the straight spawn-to-first-bend segment.
+            for j = 0 to 30
+                enemy.vtx(n,j) = enemy.vtx(n,j+1)
+                enemy.vty(n,j) = enemy.vty(n,j+1)
+            next
+            enemy.vtx(n,31) = enemy.x(n)
+            enemy.vty(n,31) = enemy.y(n)
+        endif
     endif
 endproc
 
@@ -1334,6 +1353,7 @@ proc Draw.Enemy.Trail(n)
         if enemy.kind(n) = 1 then c = 6
         if enemy.kind(n) = 2 then c = 5
         if enemy.vn(n) > 0
+            call Draw.Trail.Segment(enemy.sx(n),enemy.sy(n),enemy.vtx(n,0),c)
             if enemy.vn(n) > 1
                 for j = 0 to enemy.vn(n)-2
                     call Draw.Trail.Segment(enemy.vtx(n,j),enemy.vty(n,j),enemy.vtx(n,j+1),enemy.vty(n,j+1),c)
@@ -1372,6 +1392,14 @@ proc Clear.Enemy.Trail(n)
         y1 = enemy.vty(n,0)
         x2 = x1
         y2 = y1
+        cx = enemy.sx(n)
+        cy = enemy.sy(n)
+        if cx = -999 then cx = enemy.vtx(n,0)
+        if cy = -999 then cy = enemy.vty(n,0)
+        if cx < x1 then x1 = cx
+        if cx > x2 then x2 = cx
+        if cy < y1 then y1 = cy
+        if cy > y2 then y2 = cy
         for j = 1 to enemy.vn(n)-1
             cx = enemy.vtx(n,j)
             cy = enemy.vty(n,j)
@@ -1387,12 +1415,17 @@ proc Clear.Enemy.Trail(n)
         if cy < y1 then y1 = cy
         if cy > y2 then y2 = cy
 
+        cx = enemy.sx(n)
+        cy = enemy.sy(n)
+        if cx = -999 then cx = enemy.vtx(n,0)
+        if cy = -999 then cy = enemy.vty(n,0)
+        call Draw.Trail.Segment(cx,cy,enemy.vtx(n,0),enemy.vty(n,0),0)
         if enemy.vn(n) > 1
             for j = 0 to enemy.vn(n)-2
                 call Draw.Trail.Segment(enemy.vtx(n,j),enemy.vty(n,j),enemy.vtx(n,j+1),enemy.vty(n,j+1),0)
             next
         endif
-        call Draw.Trail.Segment(enemy.vtx(n,enemy.vn(n)-1),enemy.vty(n,enemy.vn(n)-1),cx,cy,0)
+        call Draw.Trail.Segment(enemy.vtx(n,enemy.vn(n)-1),enemy.vty(n,enemy.vn(n)-1),enemy.x(n),enemy.y(n),0)
     else
         x1 = enemy.sx(n)
         y1 = enemy.sy(n)

@@ -2,15 +2,39 @@
 
 ## Objective
 
-Reduce the cost of the Neo6502 BASIC frame update without changing gameplay.
-Use inline 65C02 machine code only for kernels where profiling supports the
-change. Preserve [missile_command.bsc](missile_command.bsc) as the source of
-truth and generate the `.bas` artefact only with the project toolchain.
+Improve [missile_command.bsc](missile_command.bsc) using the original
+Missile Command algorithms and Neo6502-specific profiling evidence.
 
-## Measured Baseline
+This plan prioritizes:
 
-A temporary profiled copy of `missile_command.bsc` skipped the title screen and
-measured 99 calls to the three update routines:
+1. Lower CPU cost.
+2. Lower BASIC and 64K memory use.
+3. Preserved or improved gameplay behavior.
+4. Measurable before/after emulator results.
+
+The arcade disassembly is used as an algorithm and timing reference:
+
+- <https://6502disassembly.com/va-missile-command/MissileCommand.html>
+
+It describes the 1980 arcade game, not the Atari 2600-style reconstruction
+implemented here. Arcade-only features should not be copied blindly.
+
+## Invariants
+
+- [missile_command.bsc](missile_command.bsc) remains the source of truth.
+- [missile_command.bas](missile_command.bas) is generated, never edited by hand.
+- Every optimization is isolated behind a Stage-specific opt-in trigger.
+- BASIC fallback implementations remain available until their replacement is
+  behavior-compatible.
+- No machine code may persist state in NeoBasic's owned zero page `$10-$41`.
+- A stage is complete only after checker, tokeniser, emulator, gameplay, and
+  profiler validation.
+
+## Original Neo6502 Profiler Baselines
+
+These readings remain the fixed comparison baseline for all later work.
+
+### Initial routine profile
 
 | Routine | Total time | Average/call | Share |
 |---|---:|---:|---:|
@@ -18,126 +42,10 @@ measured 99 calls to the three update routines:
 | `Update.Explosions()` | 188 cs | 1.90 cs | 30.0% |
 | `Update.ABMs()` | 102 cs | 1.03 cs | 16.3% |
 
-The emulator instruction trace contained 849,004 instructions. This baseline
-measures emulator wall time in centiseconds, not CPU cycles, and is not a
-scientific benchmark. Each stage must record a before-and-after run using the
-same emulator, emulator arguments, wave state, and approximate active entities.
+The trace was 849,004 instruction executions. It is a wall-time/capacity
+profile, not a cycle-exact CPU measurement.
 
-## Optimization Order
-
-1. Add persistent measurement instrumentation.
-2. Optimize enemy movement and collision first.
-3. Optimize fixed-point movement shared by enemies and ABMs.
-4. Optimize ABM movement and collision second.
-5. Optimize bulk explosion updates.
-6. Run final regression and benchmark comparison.
-
-Do not optimize trails, scenery restoration, mouse input, sprite updates,
-spawning, or scoring during the same implementation stage. These areas did not
-rank first in the measured update cost.
-
-## Stage 1 - Add Benchmark Instrumentation
-
-Add a reusable, opt-in profiling mode to `missile_command.bsc`. Record elapsed
-centiseconds for:
-
-- `Update.Enemies()`
-- `Update.ABMs()`
-- `Update.Explosions()`
-- `Draw.Frame()`
-- The complete frame update
-- Number of active enemies, ABMs, and explosions
-
-Write the accumulated values to emulator storage periodically or on exit.
-Keep profiling disabled by default so normal gameplay is not affected.
-
-### Acceptance Criteria
-
-- `missile_command.bsc` passes the NeoBasic checker.
-- The program tokenises without errors.
-- Profiling output is durable and correctly identifies sample count.
-- Gameplay behavior is unchanged with profiling disabled.
-- A fixed 100-frame or 500-centisecond run is repeatable to within the
-  emulator environment's normal timing noise.
-
-### Prompt
-
-```text
-Add opt-in profiling instrumentation to missile_command.bsc.
-
-Requirements:
-- Preserve the source of truth and existing behavior.
-- Add a small profile-enabled flag, disabled by default.
-- Measure Update.Enemies(), Update.ABMs(), Update.Explosions(),
-  Draw.Frame(), and the complete frame update using time().
-- Include sample counts and active enemy, ABM, and explosion counts.
-- Store accumulated measurements in storage/PROFILE.DAT or a similarly
-  persistent emulator-storage file.
-- Do not add machine-code changes in this stage.
-- Run the NeoBasic checker and tokenise missile_command.bas.
-- Start the tokenised program with "missile_command.bas@page exec".
-- Report exact before/after values for a repeatable scenario.
-
-Do not modify missile_command.bas, basic.tok, or memory.dump by hand.
-```
-
-## Stage 2 - Measure a Controlled Enemy Scenario
-
-Before changing the kernel, establish a controlled benchmark with enemies
-active. The scenario must exercise:
-
-- Normal enemy movement
-- Fixed-point velocity and remainder updates
-- Zone transfer
-- Explosion collision
-- At least one smart-missile dodge
-- One enemy impact or destruction
-
-Record at least ten 500-centisecond samples and separate active-count states:
-low, medium, and high entity load.
-
-### Acceptance Criteria
-
-- Baseline enemy update time is recorded for low, medium, and high entity load.
-- The same scenario can be replayed or recreated consistently.
-- Profile output includes sample count and active entities.
-- No intended gameplay behavior changes.
-
-### Prompt
-
-```text
-Create a controlled benchmark scenario for the enemy-update hot spot in
-missile_command.bsc.
-
-Requirements:
-- Enable the Stage 1 profiling mode.
-- Exercise normal enemies and smart enemies.
-- Include fixed-point movement, zone changes, explosion collisions, and
-  destruction or impact behavior.
-- Record low, medium, and high enemy/explosion counts.
-- Collect at least ten 500-centisecond samples per load level.
-- Preserve a copy of raw profile output and summarize totals and averages.
-- Do not implement assembly yet.
-- Verify with the NeoBasic checker and tokenised emulator run.
-
-Report whether the enemy routine is the dominant measured hot spot in the
-controlled scenario.
-```
-
-### Stage 2 Result
-
-The controlled benchmark is implemented behind `storage/BENCH.ENEMY` and
-`storage/PROFILE.ENABLE`. It skips the title screen, seeds deterministic enemy
-and explosion slot loads, replenishes destroyed/expired entities, and switches
-from low to medium to high load.
-
-Raw results are stored in:
-
-- `storage/PROFILE.L1.DAT`
-- `storage/PROFILE.L2.DAT`
-- `storage/PROFILE.L3.DAT`
-
-The measured emulator-centisecond averages were:
+### Controlled enemy benchmark
 
 | Load | Samples | Enemy cs/call | Explosion cs/call | ABM cs/call | Draw cs/call | Frame cs/call | Max enemies | Max explosions |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -145,335 +53,496 @@ The measured emulator-centisecond averages were:
 | Medium | 11 | 199.18 | 114.64 | 51.36 | 14.09 | 515.27 | 8 | 3 |
 | High | 13 | 186.77 | 117.92 | 42.00 | 14.54 | 448.15 | 8 | 5 |
 
-The enemy routine is dominant within the controlled update routines at low
-and medium load. In the high-load run, explosion updates and enemy updates
-are close to equal because benchmark maintenance and slot turnover changed
-the active entity mix.
+Raw Stage 2 profiles should be regenerated with the same emulator build,
+entity counts, and 500-cs sampling interval whenever an optimization changes
+this profile.
 
-The benchmark confirms the original optimization priority: enemy movement and
-collision should be first, followed by shared fixed-point movement and the ABM
-kernel. Explosion slot updates remain a separate lower-priority candidate.
+## Findings From the Arcade Disassembly
 
-## Stage 3 - Inline-Assemble Shared Fixed-Point Movement
+The arcade implementation provides these useful patterns:
 
-Extract only fixed-point movement that is common to enemies and ABMs.
-The initial 6502 routine should accept a current position and 16-bit velocity
-plus remainder and tick count, then return the updated position and remainder.
+1. `MissileMove` stores integer and fractional parts independently.
+2. Missile paths are calculated once, then advanced with one 8.8 addition per
+   axis.
+3. Target arrival is determined by crossing a target coordinate rather than
+   by exact equality or repeated SQR/dot-product math.
+4. Sixteen missile/bomb slots are used: eight ABMs and eight incoming
+   ordnance slots.
+5. Explosions are distributed over round-robin sets; not every explosion
+   checks every missile every frame.
+6. One collision pass covers ICBMs, smart bombs, and fliers, while player
+   ABMs use separate movement logic.
+7. Enemy trails are represented by framebuffer drawing and backing
+   information, not 128 historical vertices per enemy.
+8. The arcade imposes overload protection instead of allowing unlimited
+   active missiles and explosions.
+9. Crosshair movement uses accumulated fractional motion and clamps axes.
 
-Keep array layouts and BASIC-facing state unchanged during this stage.
-Use shared memory or registers that BASIC can consume safely; do not persist
-machine-code state in BASIC zero page `$10-$41`.
+These findings map to the Neo6502 implementation as follows:
 
-Use the inline-assembler two-pass convention:
+| Arcade pattern | Neo6502 target |
+|---|---|
+| 8.8 missile motion | Replace repeated SQR/dot-target calculations |
+| Distributed explosion updates | Reduce per-frame frame-time spikes |
+| Compact trails | Reduce current 2,048 trial vertex entries |
+| Single collision pass | Combine enemy collision work |
+| Entity overload limit | Prevent firing after total entity limits |
+| Fractional crosshair motion | Improve held-key/mouse consistency |
 
-- Reset `p = mem` on every pass.
-- Set `o = i*3`.
-- Generate forward labels through the second pass.
-- Keep `A`, `O`, `P`, `X`, and `Y` reserved for assembler/SYS interop.
+## Stage 1 - Compact Enemy Trail Storage
 
-### Acceptance Criteria
+Replace both 128-point vertex arrays with bounded smart-trail storage.
 
-- Enemy and ABM fixed-point movement produce identical visible positions.
-- Remainder values remain in the range `0..255`.
-- Movement remains stable for 1 to 4 simulation ticks.
-- Boundary and clamp behavior is unchanged.
-- Machine code preserves BASIC state required by the SYS call.
-- Target improvement: at least 10% average enemy-update time before broader
-  kernel conversion.
+### Target
+
+```basic
+dim enemy.vtx(7,31),enemy.vty(7,31)
+```
+
+The 32-point form reduces the combined trail arrays from 2,048 entries to
+512 entries. A 16-point ring can be considered only after behavior validation.
+
+### Changes
+
+- Preserve `enemy.sx(n)` and `enemy.sy(n)` as the straight-trail fallback.
+- Store bend points only for smart enemies.
+- Record a vertex only after a dodge or boundary reversal.
+- Reject duplicate vertices.
+- Use a fixed maximum, replacing the oldest vertex if the ring is full.
+- Update [Clear.Enemy.Trail()](/t/bobwi/Projects/neo_missle_cmd/missile_command.bsc)
+  and [Draw.Enemy.Trail()](/t/bobwi/Projects/neo_missle_cmd/missile_command.bsc)
+  to accept ring-bounded data.
+
+### Acceptance criteria
+
+- No NeoBasic array OOM.
+- Normal missile trails remain straight.
+- Smart-missile dodge trails remain visually continuous.
+- Destruction and impact erase every currently visible trail segment.
+- A capped trail cannot leave stale pixels.
+- The original 128-point behavior is no worse than the 32-point behavior.
 
 ### Prompt
 
 ```text
-Implement only the shared fixed-point position update as inline 6502 machine
-code in missile_command.bsc.
+Optimize enemy trail storage in missile_command.bsc.
 
 Requirements:
-- Do not replace Update.Enemies() or Update.ABMs() wholesale yet.
-- Add an alloc()-based inline assembler block with a two-pass label pass.
-- Accept current position, velocity, remainder, and tick count.
-- Update position by velocity*ticks/256 and preserve the remainder modulo 256.
-- Keep results compatible with the existing BASIC variables.
-- Do not use BASIC zero page $10-$41 for persistent machine-code state.
-- Preserve the existing SYS and BASIC calling convention.
-- Replace fixed-point movement expressions in enemies and ABMs only.
-- Leave zone, collision, trail, and drawing logic in BASIC.
+- Replace the 128-point vertex arrays with 32 points per enemy, or add a
+  validated ring structure with the same memory footprint.
+- Keep enemy.sx(n)/enemy.sy(n) as the straight trail fallback.
+- Store vertex points only for smart-missile reversals/dodges.
+- Ignore duplicate vertices.
+- Update Add.Enemy.Vertex(), Draw.Enemy.Trail(), and
+  Clear.Enemy.Trail().
+- Preserve all existing trail clearing and Redraw.Dynamic() behavior.
+- Do not edit generated .bas, .tok, or memory.dump files.
 
 Verification:
-1. Check missile_command.bsc with check_neobasic.py.
-2. Tokenise missile_command.bsc to missile_command.bas.
+1. Run check_neobasic.py.
+2. Tokenise missile_command.bsc.
 3. Run missile_command.bas@page exec.
-4. Exercise 1-, 2-, 3-, and 4-tick movement.
-5. Verify remainders stay 0..255 and edge clamping is unchanged.
-6. Re-run the controlled enemy benchmark.
+4. Verify normal missile trails, smart-missile dodges, boundary reversals,
+   impact clearing, destruction clearing, and dynamic scenery redraw.
+5. Record tokenised .bas size and emulator startup/memory behavior.
+6. Re-run the low, medium, and high profiler baselines.
 
-Do not claim success unless timing improves consistently or explain a
-non-performance blocker with emulator evidence.
+Accept this stage if visual behavior is preserved and memory usage/stability
+improves without a frame-time regression greater than 5%.
 ```
 
-## Stage 4 - Add an Assembly Enemy Movement Kernel
+### Stage 1 result
 
-Move fixed-point movement and cheap per-slot state updates into one enemy
-kernel. Start with one active enemy, then progressively enable all eight
-slots.
+Implemented a bounded 32-point trail history:
 
-The kernel should update:
+- Combined trail storage changed from 2,048 entries to 512 entries.
+- Memory capacity reduced by 75%.
+- Duplicate vertices are ignored.
+- When the history is full, the oldest point is removed and the newest point
+  is appended.
+- Straight-line spawn paths remain connected through `enemy.sx(n)` /
+  `enemy.sy(n)`.
+- Draw and clear paths now include the spawn-to-first-bend segment.
 
-- `enemy.x`
-- `enemy.y`
-- `enemy.rx`
-- `enemy.ry`
-- `enemy.last`
+Verified:
 
-The kernel should return or write:
+- NeoBasic checker passed.
+- Tokeniser passed.
+- Emulator reached `Warm boot $806` with `missile_command.bas@page exec`.
+- Generated BASIC grew from 25,357 bytes to 25,957 bytes due to the additional
+  bounded-history and redraw logic; the runtime trail array footprint was
+  reduced by 1,536 entries.
 
-- New X/Y coordinates
-- Whether a slot crossed its X boundary
-- Whether a zone changed
-- Whether the slot is still alive
+The user-facing smart-trail, destruction, impact, and redraw cases still need
+an interactive or scripted gameplay pass before declaring this stage visually
+complete. No frame-time regression comparison is available yet.
 
-Leave smart-missile dodging, explosion collision, impact/destruction, and
-zone bucket modification in BASIC for this stage.
+## Stage 2 - Fixed-Point ABM and ICBM Paths
 
-### Acceptance Criteria
+Use launch-time 8.8 path components instead of repeated SQR and segment
+projection calculations.
 
-- All eight enemy slots remain behavior-compatible.
-- Position values match the Stage 1/2 baseline run.
-- 1- and 4-tick skips produce the same travel as the BASIC implementation.
-- Boundary flags match existing screen-edge behavior.
-- Zone flags match existing 40-pixel zone calculations.
-- Target improvement: at least 15% average enemy-update time.
+### Arcade mapping
+
+- Calculate X and Y integer/fractional increments once.
+- Advance both axes with 16-bit fixed-point additions.
+- Detect target crossing using the target coordinate and velocity sign.
+- Preserve the existing target radius and collision behavior.
+
+### Implementation target
+
+Create procedures or an inline `SYS` routine that can:
+
+- Set X/Y fixed-point positions.
+- Set X/Y fixed-point increment values.
+- Advance a slot by 1 to 4 simulation ticks.
+- Return crossing flags for X/Y target axes.
+
+The first implementation should remain BASIC and array-compatible.
+Inline assembly should be introduced only after behavior parity.
+
+### Acceptance criteria
+
+- Fired ABM position is visually identical at ordinary and edge targets.
+- 1-4 tick movement remains stable.
+- Path arrival handles targets without exact X/Y equality.
+- Target radius behavior remains compatible.
+- ABM vertical/horizontal crossing is correct for negative and positive
+  velocity.
+- No division by zero or SQR call remains in the active ABM path.
+- BASIC fallback remains available.
 
 ### Prompt
 
 ```text
-Implement a bulk inline-assembly enemy movement kernel in
+Replace ABM segment/SQR target calculations with fixed-point launch paths in
 missile_command.bsc.
 
 Requirements:
-- Process only enemy movement and cheap per-slot state updates.
-- Update enemy.x, enemy.y, enemy.rx, enemy.ry, and enemy.last.
-- Return status flags for X-edge boundary, zone change, and alive state.
-- Leave dodging, explosion collision, impact/destruction, zone transfer,
-  and drawing in BASIC.
-- Maintain existing eight-slot array layout and existing 4-cs simulation ticks.
-- Implement 1- to 4-tick movement.
-- Preserve the existing side boundary behavior at X=4 and X=316.
-- Preserve zone index calculation as enemy.x\40.
-
-Rollout:
-1. Convert one slot behind a diagnostic flag.
-2. Convert all slots through the kernel.
-3. Keep the BASIC movement path available as a fallback during testing.
-4. Remove the fallback only after comparison tests pass.
+- Calculate X/Y 8.8 or equivalent fixed-point velocity components once during
+  Fire.ABM().
+- Store positions and remainder fractions in existing ABM state or a clearly
+  isolated extension.
+- Advance ABM X/Y with fraction and integer components.
+- Detect target crossing using direction and target coordinate, not exact
+  equality.
+- Preserve 6-pixel ABM target radius and 7-pixel enemy hit radius.
+- Keep BASIC target and bucket collision side effects in BASIC.
+- Keep a fallback path for emulator behavior comparison.
 
 Verification:
-- Run the NeoBasic checker and tokenise.
-- Run the emulator and test enemy positions visually and in profile output.
-- Compare baseline and assembly runs at low, medium, and high enemy counts.
-- Verify no off-by-one, remainder, or repeated-boundary behavior.
+1. Run the NeoBasic checker and tokenise.
+2. Start with missile_command.bas@page exec.
+3. Test horizontal, vertical, diagonal, negative-X, and edge targets.
+4. Test exact and just-beyond target coordinates.
+5. Test enemy hits at the 7-pixel boundary.
+6. Re-run the profiler.
 
-Accept this stage only if enemy-update average time improves by at least 15%
-without changing movement or destruction behavior.
+Accept this stage if ABM update average improves by at least 15% or frame
+timing is reduced without any ABM target-path behavior change.
 ```
 
-## Stage 5 - Move Enemy Collision Checks to Assembly
+## Stage 3 - Round-Robin Explosion Updates
 
-After movement is stable, add an assembly collision pass for:
+Adopt the arcade's distributed update model.
 
-- Smart-missile distance-to-explosion checks
-- Enemy-to-explosion hit checks
-- Ground impact detection
+### Target
 
-Keep destruction side effects in BASIC. The kernel should report candidate
-enemy and explosion indices, then BASIC should call existing destruction,
-impact, or dodge procedures.
+- Use 10 explosion slots, split into two or five round-robin sets.
+- Update and collision-test only one set per frame.
+- Preserve age/radius formulas, but postpone collision checks for a bounded
+  number of simulation ticks.
+- Keep the existing slot lifetime and maximum radius.
 
-### Acceptance Criteria
+### Acceptance criteria
 
-- Squared-distance comparisons remain mathematically equivalent.
-- Smart dodging only reverses velocity under the existing dodge radius.
-- Enemy destruction only occurs inside the existing hit radius.
-- Ground impact is detected at `enemy.y >= ground.y`.
-- No BASIC procedure call occurs from machine code.
-- Target improvement: additional 10% enemy-update time at medium/high load.
+- Explosion lifetime remains 36+ age ticks.
+- One set advances per frame.
+- No active explosion is skipped indefinitely.
+- Collision misses introduced by round-robin scheduling are bounded.
+- Scene clearing and dynamic redraw remain correct.
+- Frame-time spikes are lower or total explosion-update cost is lower.
 
 ### Prompt
 
 ```text
-Add an enemy/explosion collision pass to the Stage 4 inline-assembly kernel
-without moving BASIC side effects into machine code.
+Implement round-robin explosion updates in missile_command.bsc.
 
 Requirements:
-- Scan active enemies against active explosions.
-- Use squared-distance comparisons with the existing hit/dodge radii.
-- Detect ground impacts.
-- Return hit/dodge/impact flags and relevant indices to BASIC.
-- Keep Destroy.Enemy(), Impact.Enemy(), Create.Explosion(), and
-  Dodge.Enemy() in BASIC.
+- Split the ten explosion slots into a deterministic set schedule.
+- Update/draw only the active set selected for the current frame.
+- Run enemy collision checks for only that set.
+- Preserve expiration and radius formulas.
+- Keep Clear.Explosion.Area(), Restore.Scenery.Band(),
+  Redraw.Dynamic(), and Draw.Explosion() in BASIC.
 - Do not call BASIC procedures from machine code.
 
 Verification:
-- Run every NeoBasic/check/tokenise/emulator step.
-- Test overlapping and exactly-on-radius values.
-- Test smart dodge at edge and interior explosion positions.
-- Test normal enemies inside hit radius and outside hit radius.
-- Test ground impact while no explosions are active.
-- Re-run low, medium, and high load benchmarks.
+1. Run the NeoBasic checker and tokenise.
+2. Run low, medium, and high explosion scenarios.
+3. Test exact radius boundaries and expiration.
+4. Compare visual rings and trail restoration.
+5. Profile explosion and complete-frame timing.
 
-Accept this stage only if it adds at least 10% enemy-update improvement and
-preserves all collision behavior.
+Accept this stage if explosion-update cost drops by at least 10% or frame
+time spikes are measurably reduced.
 ```
 
-## Stage 6 - Optimize the ABM Kernel
+## Stage 4 - Compact Enemy Collision Kernel
 
-Convert ABM movement and target/bucket collision after enemy optimization.
-The first pass should cover fixed-point position updates and target hit
-testing. The second pass may add enemy bucket scans.
+Move only the enemy/explosion and enemy/ground calculations into a compact
+BASIC or assembly kernel after fixed paths are stable.
 
-Do not remove the existing zone bucket data structure.
+The kernel should return:
 
-### Acceptance Criteria
+- Candidate enemy slot
+- Candidate explosion slot
+- Hit/dodge/ground-impact flags
+- Smart-dodge direction
 
-- ABM target positions and velocities match existing behavior.
-- The fixed-point segment target hit test retains the same 6-pixel radius.
-- Enemy hit testing retains the same 7-pixel radius.
-- Zone buckets are still scanned only near the ABM flight segment.
-- Existing explosion creation and ABM parking logic remains in BASIC.
-- Target improvement: at least 15% ABM-update time.
+Do not call BASIC procedures from machine code.
+
+### Smart-missile dodge behavior
+
+Use one escape direction and remember it for the smart missile until it exits
+the current danger region. Do not repeatedly reverse velocity while a missile
+remains in an explosion.
+
+### Acceptance criteria
+
+- Squared-distance radius comparisons remain exact.
+- Smart enemies choose one stable escape direction.
+- They do not oscillate while inside an explosion.
+- Ground impact remains `enemy.y >= ground.y`.
+- Existing destruction and impact side effects remain in BASIC.
 
 ### Prompt
 
 ```text
-Implement the ABM movement and collision kernel in
-missile_command.bsc.
-
-Rollout:
-1. Convert ABM fixed-point movement and target-hit testing.
-2. Benchmark before converting enemy bucket scans.
-3. Convert only the nearby zone bucket enemy scan if the isolated target
-   kernel does not achieve enough improvement.
+Optimize enemy/explosion collision work in missile_command.bsc.
 
 Requirements:
-- Preserve the existing 8-slot layout and 4-cs velocity model.
-- Preserve target-radius squared distance <=36.
-- Preserve enemy-radius squared distance <=49.
-- Preserve existing zone bucket data and reduce the BASIC loop overhead.
-- Return hit target/enemy indices and final coordinates to BASIC.
-- Keep Create.Explosion(), Destroy.Enemy(), Park.ABM(), and trail drawing in
-  BASIC.
-- Do not call BASIC procedures from machine code.
+- Preserve the existing 8 enemy and 10 explosion slot layouts.
+- Add a compact BASIC or assembly collision pass.
+- Return hit/dodge/impact flags and indices to BASIC.
+- Keep all destruction, scoring, city, base, scenery, and explosion side
+  effects in BASIC.
+- Replace repeated dodge reversals with one stored escape direction.
+- Preserve exact hit and dodge squared-radius thresholds.
 
 Verification:
-- Run the NeoBasic checker and tokenise.
-- Start the emulator with missile_command.bas@page exec.
-- Test straight shots, off-axis shots, and target reached exactly.
-- Test enemy hits in X zones Z-1 through Z+1.
-- Test simultaneous shots and low/high ABM active counts.
-- Re-run ABM benchmarks.
+1. Run the NeoBasic checker and tokenise.
+2. Test edge/interior values for hit and dodge radii.
+3. Test smart-missile escape and re-entry behavior.
+4. Test ground, city, base, and explosion impacts.
+5. Re-run controlled low, medium, and high enemy profiles.
 
-Accept this stage if ABM-update average time improves by at least 15%.
+Accept this stage only if enemy-update average improves at least 10% and
+collision behavior is preserved.
 ```
 
-## Stage 7 - Optimize Explosion Slot Updates
+## Stage 5 - Crosshair Fractional Motion
 
-Convert the ten-slot explosion age/radius pass only after enemy and ABM
-kernels are stable. Machine code should update age, radius, hit radius, and
-dodge radius. BASIC should remain responsible for drawing and scene restoration.
+Make held-key and mouse/keyboard movement consistent with the arcade pattern.
 
-### Acceptance Criteria
+### Target
 
-- Blast ages and radii remain identical for 1- to 4-tick updates.
-- Expired slots become inactive and have the same effective state.
-- Hit/dodge squared radii match existing code.
-- Drawn-stage transitions remain in BASIC.
-- Target improvement: at least 10% explosion-update time.
+- Accumulate fractional crosshair motion instead of always multiplying aim
+  speed directly.
+- Clamp X to `8..312` and Y to `8..185`.
+- Preserve absolute mouse aiming.
+- Preserve edge clamping and fire behavior.
+
+### Acceptance criteria
+
+- Held-key movement remains smooth across slow frames.
+- No movement jumps after a pause.
+- Mouse absolute targeting remains unchanged.
+- Boundary clamping is unchanged.
 
 ### Prompt
 
 ```text
-Implement bulk explosion slot updates as inline 6502 machine code in
-missile_command.bsc.
+Improve crosshair motion in missile_command.bsc.
 
 Requirements:
-- Process the ten explosion slots.
-- Update exp.age, exp.radius, exp.hit, exp.hit2, exp.dodge, exp.dodge2,
-  exp.last, and expiration state.
-- Preserve 1- to 4-tick update behavior.
-- Preserve the age/radius formula and minimum radius.
-- Leave Draw.Explosion(), Clear.Explosion.Area(), Park.Explosion(), and
-  scenery restoration in BASIC.
-- Do not call BASIC procedures from machine code.
+- Keep mouse absolute positioning unchanged.
+- Accumulate held-key movement with X/Y fractional remainders.
+- Preserve the existing 8/312 and 8/185 clamps.
+- Cap movement after pauses.
+- Add no per-frame allocation.
 
 Verification:
-- Run the NeoBasic checker and tokenise.
-- Run the emulator.
-- Test slot lifetime, radius growth, shrinking, minimum radius, and expiration.
-- Verify exact hit/dodge squared-radius values.
-- Re-run low, medium, and high explosion-count profiles.
-
-Accept this stage only if explosion-update average time improves by at least
-10% and visual/explosion behavior is unchanged.
+1. Run checker and tokeniser.
+2. Test mouse movement, held arrows, pause recovery, and corner clamps.
+3. Compare existing fast/slow-frame behavior.
+4. Profile input and complete-frame cost.
 ```
 
-## Stage 8 - Final Regression and Benchmark
+## Stage 6 - Overload and Shooting Limits
 
-Run final validation with:
+Adopt the arcade's entity safety strategy without changing its exact arcade
+economy.
 
-- The original BASIC-only benchmark
-- The staged assembly implementation
-- Low, medium, and high entity counts
-- At least ten samples per configuration
-- Normal title, wave, bonus, and game-over flows
+### Target
 
-Use a controlled emulator invocation and record:
+Prevent ABM firing when:
 
-- NeoBasic checker result
-- Tokeniser result
-- Emulator startup result
-- Profile totals and averages
-- Instruction-trace hotspot counts, if collected
-- Any gameplay differences
+- Active ABMs plus ABM explosions reach a tuned threshold.
+- Incoming enemies plus active smart bombs exceed a tuned threshold.
+- There are no live targets.
 
-### Acceptance Criteria
+Keep target-aware, three-silo/firing behavior changes out of this stage.
 
-- No NeoBasic dialect or tokeniser errors.
+### Acceptance criteria
+
+- Repeated fire input cannot create unlimited in-flight entities.
+- Existing ammo and reload behavior remain unchanged.
+- The user receives clear low/out behavior if retained.
+- A tuned overload threshold removes known frame-time spikes.
+- At normal loads, firing is not blocked unexpectedly.
+
+### Prompt
+
+```text
+Add a Neo6502 overload guard to missile_command.bsc.
+
+Requirements:
+- Count active ABMs, ABM explosions, live enemies, active explosions, and
+  smart-bomb enemies.
+- Reject Fire.ABM() when the existing tuned entity threshold is reached.
+- Preserve the existing 8-slot ABM and 10-slot explosion limits.
+- Preserve ammo decrement behavior only for successful launches.
+- Do not alter city/base or wave scoring.
+
+Verification:
+1. Run checker and tokeniser.
+2. Test 0, 1, 8, and overloaded ABM states.
+3. Test normal enemy and explosion mixtures.
+4. Verify low/out ammo behavior remains correct.
+5. Profile maximum-load frame costs.
+```
+
+## Stage 7 - Inline 6502 Kernel, If Still Profitable
+
+Only after the BASIC fixed-point, trail, collision, and round-robin changes
+are stable should inline 65C02 machine code be used for a remaining hotspot.
+
+Likely candidates:
+
+- Fixed-point X/Y advance.
+- Radial or squared-distance collision loops.
+- Enemy slot movement.
+- Trail ring scanning.
+
+Do not replace all BASIC runtime logic in one step.
+
+### Acceptance criteria
+
+- Complete NeoBasic checker/tokeniser validation.
+- 1-4 tick movement matches BASIC behavior.
+- Radius boundary comparisons match exactly.
+- Machine code preserves BASIC state.
+- Benchmark improvement exceeds Stage-specific cost and emulator-risk thresholds.
+- A BASIC fallback remains selectable.
+
+### Prompt
+
+```text
+Add only the highest remaining measured kernel as inline 65C02 machine code.
+
+Requirements:
+- Build and test a BASIC implementation first.
+- Allocate code with alloc() and assemble in two passes.
+- Reset p=mem and use o=i*3 for labels.
+- Pass inputs through shared memory or A/X/Y, never BASIC zero page $10-$41.
+- Keep all BASIC procedure side effects outside the SYS call.
+- Retain a BASIC fallback.
+
+Verification:
+1. Run checker and tokeniser.
+2. Run low, medium, and high profiles.
+3. Run behavior parity tests.
+4. Test emulator startup and memory stability.
+5. Compare instruction trace hot addresses.
+
+Do not accept machine code unless the final profiler demonstrates a repeatable
+improvement and no behavior or memory regression.
+```
+
+## Stage 8 - Final Regression and Comparison
+
+### Required comparison data
+
+Compare the optimized build against both original Neo6502 baselines:
+
+- Initial enemy average: `3.39 cs/call`
+- Initial explosion average: `1.90 cs/call`
+- Initial ABM average: `1.03 cs/call`
+- Low enemy average: `187.45 cs/call`
+- Medium enemy average: `199.18 cs/call`
+- High enemy average: `186.77 cs/call`
+- Low/medium/high complete frame averages: `453.45 / 515.27 / 448.15 cs/call`
+- Instruction trace: `849,004` executed instructions
+
+Record:
+
+- Checker status.
+- Tokeniser status.
+- Tokenised `.bas` size.
+- Emulator startup status.
+- Memory dump or OOM status.
+- Per-routine totals and averages.
+- Complete-frame totals and averages.
+- Active entity counts.
+- Instruction trace hotspot addresses.
+
+### Acceptance criteria
+
 - Emulator starts with `missile_command.bas@page exec`.
-- Normal gameplay behavior is preserved.
-- Combined enemy, ABM, explosion, and frame updates improve versus the
-  BASIC-only baseline.
-- No regression in low-entity scenarios.
-- Final source contains no temporary benchmark code or diagnostic flags.
+- No NeoBasic dialect or tokeniser errors.
+- No OOM or emulator memory corruption.
+- Gameplay behavior is preserved or intentionally reviewed.
+- Enemy routine improves at least 15% from the Stage 2 controlled profile.
+- Complete frame cost improves without low-load regressions.
+- Trail storage decreases from 2,048 entries.
+- Temporary benchmark triggers are removed.
 
 ### Prompt
 
 ```text
-Complete final validation for the optimized Missile Command implementation.
+Complete final optimization validation.
 
 Requirements:
 - Keep missile_command.bsc as the source of truth.
-- Remove temporary benchmark-only branches unless opt-in profiling is retained.
+- Remove temporary benchmark triggers unless retained deliberately.
 - Run check_neobasic.py.
-- Tokenise missile_command.bsc to missile_command.bas.
-- Run missile_command.bas@page exec.
-- Run low, medium, and high enemy/ABM/explosion scenarios.
-- Collect at least ten 500-centisecond samples per scenario.
-- Compare against the original BASIC-only baseline:
-  - Enemy average 3.39 cs/call
-  - ABM average 1.03 cs/call
-  - Explosion average 1.90 cs/call
-- Exercise title, wave start, firing, enemy impact/destruction, smart dodge,
-  city destruction, bonus, and game over.
-- Review the instruction trace for regressions or unexpected hot loops.
+- Tokenise missile_command.bsc.
+- Start missile_command.bas@page exec.
+- Repeat low, medium, and high profiles.
+- Collect at least ten 500-cs samples per load.
+- Exercise title, wave start, normal missiles, smart dodges, ABM launches,
+  impacts, explosions, city/base destruction, wave bonus, and game over.
+
+Compare against:
+- Initial enemy 3.39 cs/call
+- Initial explosion 1.90 cs/call
+- Initial ABM 1.03 cs/call
+- Controlled enemy 187.45/199.18/186.77 cs/call
+- Controlled frame 453.45/515.27/448.15 cs/call
+- Original trace 849,004 instructions
 
 Report:
 - Checker and tokeniser status
-- Emulator startup status
+- `.bas` size
+- Emulator startup and memory status
 - Before/after per-routine averages
-- Before/after complete-frame cost
-- Worst remaining hot routines
-- Whether any behavior changed
-- Whether the optimization plan should stop or continue
+- Before/after complete-frame averages
+- Remaining hotspot addresses
+- Memory footprint change
+- Gameplay differences
+- Whether each stage remains enabled or is reverted
 
-Do not claim success without clean checker, tokeniser, emulator startup, and
-profile evidence.
+Do not claim success without checker, tokeniser, emulator startup, and
+repeatable profile evidence.
 ```
