@@ -205,16 +205,39 @@ is kept as a regression tool until the Phase 9 cleanup.
   `neoGetTimer32`, the 4 cs tick, batching, and both flush paths.
 - Map: `STARTUP` at `$0800`, `__STACKSIZE__` `$0400`.
 
-## Phase 3 — Static scene
+## Phase 3 — Static scene — **DONE**
 
-- Load `graphics.gfx` once at startup (Phase 1 harness now productionised).
-- Port `Ridge.Segment`, `Draw.Ridge`, `Draw.Background`, `Draw.City`,
-  `Draw.Base`, `Draw.Status`, `Draw.Ammo.Dots`, `Begin.Playfield` with BASIC
-  colours/coordinates verbatim; capture the clean playfield state the cache
-  will snapshot later.
-- Acceptance: screenshot of C title/playfield vs the BASIC build at the same
-  state — same ridge silhouette, city footprints, base, status text (visual
-  compare; console text asserted via smoke).
+- `render.c` ports `Draw.Background`, `Ridge.Segment`/`Draw.Ridge` (clipped
+  restore path), `Draw.City`, `Refresh.Cities`, `Draw.Base`, `Draw.Status`,
+  `Draw.Ammo.Dots`, `Draw.Aim` (sprite blink `$80`/`$81`), `Init.Sprites`,
+  `Begin.Playfield` (including the verified `$80:60800 -> $90:$4000`
+  cache capture guarded by the `BLIT.ENABLE` probe — `Blit.Cache.Patch`
+  stays a stub for Phase 7), and `render_load_bank` (the `gload`
+  equivalent). `ui.c` ports `Show.Wave.Intro`. `game.c/h` hold the shared
+  `.bsc` state; `Start.Game`/`Start.Wave` init is ported (spawn pacing
+  fields ready for Phase 5).
+- Every primitive sets colour and solid explicitly, mirroring the per-
+  statement `ink`/`solid` modifiers.
+- cc65 has no `access()`; the `BLIT.ENABLE` probe uses `fopen`.
+- **Verified** (`MC_DEBUG` build, asserted via smoke with the decoder's
+  `-Fg 255,241,232` because the game uses `ink 7`): 13 pixel probes match
+  the `.bsc`-computed expectations exactly — `GROUND=4 GTOP=11 RIDGE=9`,
+  city body/window/roof/antenna `4/3/11/6`, base `3/7/4`, ammo `3/4` —
+  plus `AIM=160,110`, `BLIT=1 E=0`, and the status text. The fixed probe
+  at `(15,199)` accounts for the firmware's EFLA line rasterizer (FP
+  rounding steps y at x=11, not x=10).
+- Two porting bugs found and fixed by the probes: the ridge lines were
+  drawn without re-setting ink 9 (colour leaked from the ground line), and
+  the debug probe text wrapped through the status cells.
+- **Visual side-by-side** against `missile_command.bas@page exec keys`
+  (scripted via the smoke script's new `-ExtraArgs`): wave-intro and
+  playfield screens match — ridge silhouette, city footprints, base,
+  dots, status layout, crosshair sprite and blink. Known differences:
+  `HI 0` vs the real `HIGS` value (highscore load is Phase 8), crosshair
+  position on the intro (the BASIC title aims at the live cursor;
+  `.bsc Read.Mouse` moves the aim on any mouse change — the `-1`
+  sentinel makes the first sample count, it does not skip it), and no
+  enemies in the C build yet (Phase 5).
 
 ## Phase 4 — Input
 

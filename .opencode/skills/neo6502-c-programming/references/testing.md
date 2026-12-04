@@ -90,6 +90,8 @@ Options:
 | `-MouseMove '480,360'` | Post `WM_MOUSEMOVE` at client coordinates (repeatable); the emulator scales these to firmware mouse coords. |
 | `-MouseClick` | Left-button press/release at the last moved position. |
 | `-PostKey space` | Keys pressed after the mouse steps. Injection order is `-Key` → `-MouseMove` → `-MouseClick` → `-PostKey`; interleave by running the script more than once. |
+| `-ExtraArgs 'exec','keys'` | Extra emulator loader arguments appended after the program token (e.g. run a BASIC source: `-Program 'game.bas@page' -ExtraArgs 'exec','keys'`). |
+| `-Fg '255,241,232'` | Expected console foreground. The default `204,204,204` matches the starter's ink; programs using `ink 7` (white) need this override. |
 | `-Storage DIR` | Pass `path:DIR` to the emulator. |
 | `-Emulator PATH` | Override the emulator; otherwise `NEO_SMOKE_EMULATOR` or known paths. |
 | `-WorkDir DIR` | Screenshot/log output directory (default `%TEMP%\neo-c-smoke`). |

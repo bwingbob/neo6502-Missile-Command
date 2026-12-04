@@ -29,6 +29,7 @@ done
 
 SOURCES=(
     main.c
+    game.c
     entities.c
     collide.c
     input.c
@@ -38,10 +39,12 @@ SOURCES=(
     neo6502_api.c
 )
 
-# MC_PROFILE=1 adds the frame-time instrumentation (-DMC_PROFILE).
+# MC_EXTRA_FLAGS adds verbatim compiler flags (e.g. "-DMC_PROFILE -DMC_DEBUG").
 CFLAGS_EXTRA=()
-if [[ "${MC_PROFILE:-0}" == "1" ]]; then
-    CFLAGS_EXTRA+=("-DMC_PROFILE")
+if [[ -n "${MC_EXTRA_FLAGS:-}" ]]; then
+    for f in $MC_EXTRA_FLAGS; do
+        CFLAGS_EXTRA+=("$f")
+    done
 fi
 
 find_root() {

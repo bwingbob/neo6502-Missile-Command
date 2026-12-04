@@ -19,7 +19,7 @@ $root = Split-Path -Parent $here
 $skill = Join-Path $root '.opencode\skills\neo6502-c-programming'
 
 $sources = @(
-    'main.c', 'entities.c', 'collide.c', 'input.c',
+    'main.c', 'game.c', 'entities.c', 'collide.c', 'input.c',
     'render.c', 'scenery.c', 'ui.c', 'neo6502_api.c'
 )
 
@@ -50,8 +50,8 @@ if (-not $cl65) {
         $wslExec = (wsl wslpath -a ($env:NEO_EXECZIP -replace '\\', '/')).Trim()
         $envPrefix += "NEO_EXECZIP='$wslExec' "
     }
-    if ($env:MC_PROFILE) {
-        $envPrefix += "MC_PROFILE='$($env:MC_PROFILE)' "
+    if ($env:MC_EXTRA_FLAGS) {
+        $envPrefix += "MC_EXTRA_FLAGS='$($env:MC_EXTRA_FLAGS)' "
     }
     $wslCmd = "cd '$wslHere' && ${envPrefix}./build.sh"
     if ($NoPackage) { $wslCmd += ' --no-package' }
@@ -66,7 +66,7 @@ if (-not $neoRoot) {
 
 Write-Host "Using upstream: $neoRoot"
 $extraArgs = @()
-if ($env:MC_PROFILE -eq '1') { $extraArgs += '-DMC_PROFILE' }
+if ($env:MC_EXTRA_FLAGS) { $extraArgs = @($env:MC_EXTRA_FLAGS -split '\s+') }
 & $cl65.Source `
     --lib-path (Join-Path $neoRoot 'Neo6502_nonelib') `
     --lib-path (Join-Path $neoRoot 'Neo6502_libs') `

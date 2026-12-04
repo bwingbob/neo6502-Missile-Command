@@ -1,0 +1,48 @@
+/*
+ * game.c - shared game state definitions (.bsc globals).
+ *
+ * Zero initialisation matches a fresh NeoBasic run unless a value is set
+ * explicitly here.  city.x comes from .bsc lines 190-195.
+ */
+
+#include "game.h"
+
+Sim      g_sim;
+uint8_t  g_quit;
+uint8_t  g_gameOver;
+uint8_t  g_mousePresent;
+uint8_t  g_redrawDefer;
+uint8_t  g_redrawPending;
+uint8_t  g_expRoundEnabled;     /* .bsc default: off; opt-in not ported yet */
+uint8_t  g_expRoundSet;
+
+Aim       g_aim;
+int32_t   g_score;
+int32_t   g_highscore;
+uint8_t   g_wave;
+uint8_t   g_multiplier;
+uint8_t   g_spareCities;
+uint16_t  g_nextBonusAt;
+uint8_t   g_ammoBase;
+uint8_t   g_ammoReserve;
+int16_t   g_ammoDrawn;
+uint8_t   g_statusDirty;
+uint8_t   g_baseDamaged;
+uint16_t  g_baseHitTimer;
+uint8_t   g_cityAlive[CITY_COUNT];
+const int16_t g_cityX[CITY_COUNT] = { 35, 75, 115, 205, 245, 285 };
+uint8_t   g_blitEnabled;
+uint8_t   g_blitValid;
+uint8_t   g_blitErr;
+uint8_t   g_fireWas;
+uint8_t   g_cityStartNewGame;
+uint16_t  g_waveToSpawn;
+uint16_t  g_smartToSpawn;
+uint16_t  g_waveSpawned;
+uint16_t  g_waveResolved;
+uint16_t  g_waveSplitSpawned;
+uint8_t   g_waveMirvSplit;
+uint32_t  g_nextSpawn;
+uint8_t   g_enemyN;
+uint8_t   g_abmActive;
+uint8_t   g_expActive;

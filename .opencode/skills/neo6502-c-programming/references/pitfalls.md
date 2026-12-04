@@ -357,6 +357,15 @@ coordinate transform is emulator-specific (a `WM_MOUSEMOVE` at client
 ranges and button bits, not exact coordinates, unless you have calibrated
 the mapping for the emulator build in use.
 
+### Line rasterizer uses floating-point accumulation (EFLA)
+
+The firmware draws lines with the EFLA algorithm (`efla.cpp`), accumulating
+`shortLen/longLen` in `double`. IEEE rounding shifts where each y-step
+lands: the ridge segment `(0,200)->(40,196)` steps to `y=199` at `x=11`,
+not `x=10`. When asserting pixels on a drawn line, probe mid-block pixels
+or endpoints, not step boundaries; BASIC and C get identical output
+because both go through the same firmware routine.
+
 ### Never pipe program input to emulator stdin
 
 The emulator reads SDL keyboard events. Piping stdin does nothing useful and can

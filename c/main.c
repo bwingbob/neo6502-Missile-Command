@@ -1,19 +1,18 @@
 /*
- * main.c - Missile Command C port: skeleton + simulation clock (Phase 2).
+ * main.c - Missile Command C port: static scene (Phase 3).
  *
  * Build with build.sh (Linux/WSL) or build.ps1 (Windows + WSL).  Run with:
- *   neo mc.neo
+ *   neo mc.neo keys
  *
- * The main loop is ported literally from missile_command.bsc lines 210-321:
- * free-running input poll until the next 4 cs simulation tick is due, batch
- * 1-4 elapsed ticks, update explosions -> ABMs -> enemies with mouse
- * re-reads between passes, deferred dynamic redraw, draw, wave-end check.
- * Behavioural notes are from .bsc; when a constant is retuned it changes
- * there first.
+ * Boot flow and the main loop are ported from missile_command.bsc:
+ *   lines 17-30   ink, gload, mouse probe
+ *   lines 73-80   BLIT.ENABLE opt-in probe
+ *   lines 197-208 Init.Sprites, Show.Title (stub), Start.Game
+ *   lines 210-321 the main loop (Phase 2)
  *
- * MC_PROFILE builds add the .bsc profiler replacement: per-pass and frame
- * timing at 100 Hz resolution, flushed to storage/PROFILE.DAT every 500 cs
- * and at exit (mirrors .bsc Flush.Profile, lines 503-554).
+ * MC_DEBUG builds print pixel probes after the playfield is drawn: values
+ * computed from the .bsc draw statements, asserted by the scripted smoke
+ * check.  MC_PROFILE builds add frame timing flushed to PROFILE.DAT.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -25,17 +24,8 @@
 #include "entities.h"
 #include "input.h"
 #include "render.h"
+#include "scenery.h"
 #include "ui.h"
-
-/* Shared game state (.bsc globals). */
-Sim      g_sim;
-uint8_t  g_quit;
-uint8_t  g_gameOver;
-uint8_t  g_mousePresent;
-uint8_t  g_redrawDefer;
-uint8_t  g_redrawPending;
-uint8_t  g_expRoundEnabled;     /* .bsc default: off; opt-in not ported yet */
-uint8_t  g_expRoundSet;
 
 /* ------------------------------------------------------------------ */
 /* MC_PROFILE instrumentation (.bsc profile.* globals + Flush.Profile)  */
@@ -92,12 +82,152 @@ static void profile_flush(void)
 
 #endif /* MC_PROFILE */
 
+/* cc65 has no access(); probe with fopen (skill runtime.md). */
+static uint8_t file_exists(const char *name)
+{
+    FILE *f = fopen(name, "r");
+    if (f == NULL) {
+        return 0;
+    }
+    fclose(f);
+    return 1;
+}
+
 /* ------------------------------------------------------------------ */
-/* Game flow stubs (Phase 8 fills these; .bsc Start.Game/Check.Wave.End) */
+/* Game flow (.bsc Start.Game / Start.Wave; wave-end arrives Phase 8)   */
 /* ------------------------------------------------------------------ */
 
-static void game_start(void)        { }
-static void game_check_wave_end(void) { }
+static void game_start_wave(void)
+{
+    uint8_t i;
+    uint8_t m;
+
+    /* .bsc lines 777-788. */
+    m = (uint8_t)((g_wave + 1) / 2);
+    if (m > 6) {
+        m = 6;
+    }
+    g_multiplier = m;
+    g_ammoBase = 10;
+    g_ammoReserve = 20;
+    g_aim.x = 160;
+    g_aim.y = 110;
+    g_aim.rx = 0;
+    g_aim.ry = 0;
+    g_baseHitTimer = 0;
+    g_sim.last = neoGetTimer32();
+    g_expRoundSet = 0;
+
+    /* .bsc lines 790-795: cities persist between waves. */
+    if (g_cityStartNewGame) {
+        for (i = 0; i < CITY_COUNT; ++i) {
+            g_cityAlive[i] = 1;
+        }
+        g_cityStartNewGame = 0;
+    }
+
+    /* .bsc lines 796-813: park every slot (zones are not ported; the C
+     * port scans slots linearly). */
+    for (i = 0; i < MAX_ENEMIES; ++i) {
+        g_enemies[i].alive = 0;
+        g_enemies[i].sx = -999;
+        g_enemies[i].sy = -999;
+        g_enemies[i].vtxN = 0;
+        g_enemies[i].drawnX = -999;
+        g_enemies[i].drawnY = -999;
+        g_enemies[i].drawnImg = -1;
+        g_enemies[i].dodgeDir = 0;
+    }
+    g_enemyN = 0;
+    for (i = 0; i < ABM_SLOTS; ++i) {
+        g_abms[i].alive = 0;
+        g_abms[i].drawnX = -999;
+        g_abms[i].drawnY = -999;
+        g_abms[i].drawnImg = -1;
+    }
+    g_abmActive = 0;
+    g_expActive = 0;
+    for (i = 0; i < EXP_SLOTS; ++i) {
+        g_explosions[i].alive = 0;
+        g_explosions[i].drawn = -1;
+    }
+
+    /* .bsc lines 815-826: wave budgets and spawn pacing. */
+    g_waveToSpawn = (uint16_t)(5 + g_wave * 2);
+    if (g_waveToSpawn > 24) {
+        g_waveToSpawn = 24;
+    }
+    g_smartToSpawn = 0;
+    if (g_wave >= 7) {
+        g_smartToSpawn = (uint16_t)((g_wave - 5) / 2);
+        if (g_smartToSpawn > 5) {
+            g_smartToSpawn = 5;
+        }
+    }
+    g_waveSpawned = 0;
+    g_waveResolved = 0;
+    g_waveSplitSpawned = 0;
+    g_waveMirvSplit = 0;
+    g_nextSpawn = neoGetTimer32() + 50;
+
+    ui_show_wave_intro();
+    render_begin_playfield();
+}
+
+static void game_start(void)
+{
+    /* .bsc lines 763-772. */
+    g_score = 0;
+    g_wave = 1;
+    g_nextBonusAt = 10000;
+    g_spareCities = 0;
+    g_gameOver = 0;
+    g_fireWas = 0;
+    g_cityStartNewGame = 1;
+    game_start_wave();
+}
+
+static void game_check_wave_end(void)
+{
+    /* Phase 8: port .bsc Check.Wave.End (lines 2129-2136). */
+}
+
+#ifdef MC_DEBUG
+static void print_scene_probes(void)
+{
+    int16_t spx;
+    int16_t spy;
+
+    /* Pixel probes read immediately after the pristine playfield is drawn;
+     * expected values computed from the .bsc draw statements.  Cursor is
+     * moved to clear sky rows so the text does not wrap through the
+     * status line. */
+    neoSetCursor(0, 3);
+    printf("P GROUND=%u GTOP=%u RIDGE=%u",
+           (unsigned)neoReadPixel(160, 220),   /* ground fill ink 4   */
+           (unsigned)neoReadPixel(5, 206),     /* ground line ink 11  */
+           (unsigned)neoReadPixel(15, 199));   /* ridge line ink 9 (the
+            EFLA rasterizer steps y at x=11 due to FP rounding of -0.1,
+            so x=10 sits on y=200; x=15 is mid-block at y=199) */
+    neoSetCursor(0, 4);
+    printf("P CITY=%u CWIN=%u CROOF=%u CANT=%u",
+           (unsigned)neoReadPixel(35, 210),    /* city body ink 4     */
+           (unsigned)neoReadPixel(31, 200),    /* city window ink 3   */
+           (unsigned)neoReadPixel(33, 196),    /* city roof ink 11    */
+           (unsigned)neoReadPixel(35, 194));   /* antenna plot ink 6  */
+    neoSetCursor(0, 5);
+    printf("P BSCOOP=%u BROOF=%u BFRONT=%u DOT=%u DOTBG=%u",
+           (unsigned)neoReadPixel(160, 195),   /* base dome ink 3     */
+           (unsigned)neoReadPixel(160, 199),   /* base roof ink 7     */
+           (unsigned)neoReadPixel(160, 202),   /* base front ink 4    */
+           (unsigned)neoReadPixel(146, 214),   /* ammo dot ink 3      */
+           (unsigned)neoReadPixel(176, 214));  /* dot strip ink 4     */
+    neoSpritePos(0, &spx, &spy);
+    neoSetCursor(0, 6);
+    printf("P AIM=%d,%d BLIT=%u E=%u\n", (int)spx, (int)spy,
+           (unsigned)g_blitValid, (unsigned)g_blitErr);
+}
+#endif
 
 int main(void)
 {
@@ -107,36 +237,35 @@ int main(void)
     uint8_t minor;
     uint8_t patch;
 
-    /* Paper colour 0x90 is masked to palette index 0 (black); console cells
-     * stay black so later graphics are unobstructed (skill runtime.md). */
-    neoSetTextColour(INK_LIGHT_GREY, PAPER_BLACK_TRANSP);
-    neoCls();
+    /* .bsc line 17: ink 7,0. */
+    neoSetTextColour(7, 0);
 
     printf("Missile Command C port\n");
-    printf("phase 2: sim clock skeleton\n");
+    printf("phase 3: static scene\n");
     printf("\n");
-
     neoGetVersion(&major, &minor, &patch);
     printf("Firmware API: %u.%u.%u\n", (unsigned)major, (unsigned)minor,
            (unsigned)patch);
     neoGetScreenSize(&width, &height);
     printf("Console: %ux%u\n", (unsigned)width, (unsigned)height);
 
+    /* .bsc line 18: gload "graphics.gfx". */
+    render_load_bank();
     /* .bsc line 20: mouse.present = havemouse(). */
     g_mousePresent = neoMousePresent();
+    /* .bsc lines 73-74: blit.enabled = exists("BLIT.ENABLE"). */
+    g_blitEnabled = file_exists("BLIT.ENABLE");
 
-    ui_show_title();                /* stub; .bsc Show.Title */
-    game_start();                   /* stub; .bsc Start.Game */
+    render_init_sprites();          /* .bsc line 197 (aim still 0,0)  */
+    ui_show_title();                /* stub; .bsc Show.Title          */
+    game_start();                   /* .bsc Start.Game -> Start.Wave  */
 
-    /* .bsc line 40: sim.last = time(). */
-    g_sim.last = neoGetTimer32();
-
-#ifdef MC_PROFILE
-    g_prof.nextFlush = g_sim.last + 500;    /* .bsc line 91 */
+#ifdef MC_DEBUG
+    print_scene_probes();
 #endif
 
     /* ------------------------------------------------------------------
-     * Main loop, ported from .bsc lines 210-321.
+     * Main loop, ported from .bsc lines 210-321 (Phase 2).
      * ------------------------------------------------------------------ */
     for (;;) {
         uint32_t now;
@@ -185,9 +314,8 @@ int main(void)
             steps = SIM_MAX_STEPS;
         }
         g_sim.last += steps * SIM_TICK_CS;
-        /* .bsc line 229: if sim.last < sim.now-40 then sim.last = sim.now.
-         * sim.last is never ahead of now (steps = min(4, diff/4)), so the
-         * unsigned difference is well defined. */
+        /* .bsc line 229: sim.last is never ahead of now, so the unsigned
+         * difference is well defined. */
         if (now - g_sim.last > SIM_RESYNC_CS) {
             g_sim.last = now;
         }

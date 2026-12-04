@@ -31,6 +31,7 @@ param(
     [string[]]$PostKey = @(),
 
     [string]$Emulator = $env:NEO_SMOKE_EMULATOR,
+    [string[]]$ExtraArgs = @(),
     [switch]$Keys,
     [string]$Decoder,
     [string]$Font,
@@ -79,14 +80,16 @@ if (-not $Emulator) { Fail 'emulator not found; set NEO_SMOKE_EMULATOR or pass -
 if (-not (Test-Path $Emulator)) { Fail "emulator not found: $Emulator" }
 if (-not (Test-Path $Decoder)) { Fail "decoder not found: $Decoder" }
 if (-not (Test-Path $Font)) { Fail "font header not found: $Font" }
-if (-not (Test-Path $Program)) { Fail "program not found: $Program" }
+if (-not (Test-Path ($Program -replace '@.*$', ''))) { Fail "program not found: $Program" }
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) { Fail 'python is required' }
 python -c 'import PIL' 2>$null
 if ($LASTEXITCODE -ne 0) { Fail 'Pillow is required by decode_neo_console.py' }
 
-$Program = (Resolve-Path $Program).Path
-$programDir = Split-Path -Parent $Program
-$programName = Split-Path -Leaf $Program
+$programPath = $Program -replace '@.*$', ''
+if (-not (Test-Path $programPath)) { Fail "program not found: $Program" }
+$programPath = (Resolve-Path $programPath).Path
+$programDir = Split-Path -Parent $programPath
+$programName = Split-Path -Leaf $Program      # keeps any @page/@800 token
 if ($Storage) {
     if (-not (Test-Path $Storage)) { Fail "storage directory not found: $Storage" }
     $Storage = (Resolve-Path $Storage).Path
@@ -198,6 +201,7 @@ if ($Storage) { $emuArgs += "path:$Storage" }
 # "exit the emulator"; with it, ESC reaches the program (Ctrl+ESC exits).
 if ($Keys) { $emuArgs += 'keys' }
 $emuArgs += $programName
+$emuArgs += $ExtraArgs
 
 $process = $null
 try {

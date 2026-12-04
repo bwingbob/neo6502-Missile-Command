@@ -1,11 +1,22 @@
-/* render.h - trails, explosions, cities/base/ridge, status, aim (Phase 6). */
+/* render.h - static scene, status, aim, and frame rendering (Phases 3/6). */
 
 #ifndef RENDER_H
 #define RENDER_H
 
 #include "game.h"
 
-void render_frame(void);          /* .bsc Draw.Frame               */
-void render_redraw_dynamic(void); /* .bsc Redraw.Dynamic           */
+void render_load_bank(void);       /* .bsc gload "graphics.gfx"        */
+void render_init_sprites(void);    /* .bsc Init.Sprites                */
+void render_draw_background(void); /* .bsc Draw.Background             */
+void render_draw_ridge(int16_t x1, int16_t x2); /* .bsc Draw.Ridge     */
+void render_draw_city(uint8_t i);  /* .bsc Draw.City                   */
+void render_refresh_cities(void);  /* .bsc Refresh.Cities              */
+void render_draw_base(uint8_t damaged); /* .bsc Draw.Base              */
+void render_draw_status(void);     /* .bsc Draw.Status                 */
+void render_draw_ammo_dots(void);  /* .bsc Draw.Ammo.Dots              */
+void render_draw_aim(void);        /* .bsc Draw.Aim                    */
+void render_begin_playfield(void); /* .bsc Begin.Playfield             */
+void render_frame(void);           /* .bsc Draw.Frame                  */
+void render_redraw_dynamic(void);  /* .bsc Redraw.Dynamic              */
 
 #endif /* RENDER_H */

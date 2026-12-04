@@ -23,7 +23,8 @@ typedef struct {
     uint8_t  target;
     uint8_t  dodgeDir;          /* one stored escape direction           */
     int16_t  lastTick;          /* per-slot catch-up (.bsc enemy.last)   */
-    uint16_t drawnX, drawnY;    /* incremental head draw state           */
+    int16_t  drawnX, drawnY;    /* incremental head draw state           */
+    int16_t  drawnImg;          /* .bsc enemy.drawnimg ($84+kind, -999)  */
     uint8_t  vtxN;              /* trail ring count (0..TRAIL_VERTS)     */
     uint8_t  zone;              /* unused in C (see game.h); kept for map */
 } Enemy;
@@ -35,7 +36,8 @@ typedef struct {
     int16_t  tx, ty;            /* launch-time target (.bsc abm.tx/.ty)  */
     uint8_t  alive;
     int16_t  lastTick;
-    uint16_t drawnX, drawnY;
+    int16_t  drawnX, drawnY;
+    int16_t  drawnImg;          /* .bsc abm.drawnimg ($83 live, -999)    */
 } Abm;
 
 typedef struct {
@@ -43,7 +45,7 @@ typedef struct {
     uint8_t  age;
     uint8_t  alive;
     uint8_t  radius;
-    uint8_t  drawn;
+    int16_t  drawn;             /* .bsc exp.drawn (frame drawn, -1 none) */
     uint16_t hit2, dodge2;      /* squared thresholds                    */
     int16_t  lastTick;
     uint8_t  hadTarget;         /* ended an ABM flight: erase its trail  */

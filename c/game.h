@@ -67,9 +67,9 @@
 
 /* Define MC_PROFILE to build the frame-time instrumentation used by the
  * Phase 9 comparison against the BASIC baselines in optimize-plan.md.
- * build.sh / build.ps1 add -DMC_PROFILE when env MC_PROFILE=1.  Timing
- * granularity is the 100 Hz firmware timer (1 cs), matching the .bsc
- * profiler; finer resolution may be needed for the C frame budget. */
+ * Pass extra compiler flags via env MC_EXTRA_FLAGS (e.g. "-DMC_PROFILE",
+ * "-DMC_DEBUG"); the VS Code tasks use it.  Timing granularity is the
+ * 100 Hz firmware timer (1 cs), matching the .bsc profiler. */
 /* #define MC_PROFILE 1 */
 
 /* ------------------------------------------------------------------ */
@@ -94,5 +94,47 @@ extern uint8_t  g_redrawDefer;     /* .bsc redraw.defer                  */
 extern uint8_t  g_redrawPending;   /* .bsc redraw.pending                */
 extern uint8_t  g_expRoundEnabled; /* .bsc exp.round.enabled (opt-in)    */
 extern uint8_t  g_expRoundSet;     /* .bsc exp.round.set (opt-in)        */
+
+/* ------------------------------------------------------------------ */
+/* Game flow state (Phase 3; .bsc globals, defined in game.c)           */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    int16_t  x, y;              /* crosshair, clamped 8..312 / 8..185    */
+    int16_t  rx, ry;            /* 8.8 fractional motion (Phase 4)       */
+    int16_t  drawnX, drawnY;    /* .bsc aim.drawn.x/y                    */
+    uint8_t  drawnImg;          /* .bsc aim.drawn.img ($80/$81 blink)    */
+} Aim;
+
+extern Aim       g_aim;
+extern int32_t   g_score;          /* .bsc score                            */
+extern int32_t   g_highscore;      /* .bsc highscore (storage/HIGS)         */
+extern uint8_t   g_wave;
+extern uint8_t   g_multiplier;
+extern uint8_t   g_spareCities;
+extern uint16_t  g_nextBonusAt;
+extern uint8_t   g_ammoBase;
+extern uint8_t   g_ammoReserve;
+extern int16_t   g_ammoDrawn;      /* -1 = nothing drawn yet                */
+extern uint8_t   g_statusDirty;
+extern uint8_t   g_baseDamaged;
+extern uint16_t  g_baseHitTimer;
+extern uint8_t   g_cityAlive[CITY_COUNT];
+extern const int16_t g_cityX[CITY_COUNT];
+extern uint8_t   g_blitEnabled;    /* .bsc blit.enabled (BLIT.ENABLE probe) */
+extern uint8_t   g_blitValid;      /* .bsc blit.valid                       */
+extern uint8_t   g_blitErr;        /* last blitter DERROR (debug builds)    */
+extern uint8_t   g_fireWas;
+extern uint8_t   g_cityStartNewGame;
+extern uint16_t  g_waveToSpawn;
+extern uint16_t  g_smartToSpawn;
+extern uint16_t  g_waveSpawned;
+extern uint16_t  g_waveResolved;
+extern uint16_t  g_waveSplitSpawned;
+extern uint8_t   g_waveMirvSplit;
+extern uint32_t  g_nextSpawn;
+extern uint8_t   g_enemyN;         /* .bsc enemy.n                          */
+extern uint8_t   g_abmActive;
+extern uint8_t   g_expActive;
 
 #endif /* GAME_H */
