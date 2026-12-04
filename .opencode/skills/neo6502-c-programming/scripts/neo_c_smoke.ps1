@@ -10,6 +10,12 @@
 # Examples:
 #   .\neo_c_smoke.ps1 ..\..\templates\starter\main.neo -Expect "Neo6502 C starter"
 #   .\neo_c_smoke.ps1 main.neo -Expect "Press a key" -Key space
+#   .\neo_c_smoke.ps1 main.neo -MouseMove '480,360' -MouseClick
+#   .\neo_c_smoke.ps1 main.neo -Key left -MouseMove '480,360' -MouseClick -PostKey space
+#
+# -Key injects key presses (extended-key bit set for arrows/navigation).
+# -MouseMove posts WM_MOUSEMOVE at client coordinates; -MouseClick posts a
+# left-button press/release at the last moved position.
 #
 # Requirements: Windows PowerShell, Python 3 with Pillow, and the emulator.
 
@@ -20,6 +26,9 @@ param(
 
     [string[]]$Expect = @(),
     [string[]]$Key = @(),
+    [string[]]$MouseMove = @(),
+    [switch]$MouseClick,
+    [string[]]$PostKey = @(),
 
     [string]$Emulator = $env:NEO_SMOKE_EMULATOR,
     [string]$Decoder,
@@ -146,11 +155,39 @@ function Send-Key([string]$name) {
         Fail "unknown key name: $name (use space/return/escape/arrow/a-z or a VK number)"
     }
     $scan = [NeoCWin32]::MapVirtualKey($vk, 0)
-    $down = [IntPtr]([int64](1 -bor ($scan -shl 16)))
-    $up = [IntPtr]([int64](1 -bor ($scan -shl 16) -bor 0xC0000000))
+    $lParam = [int64](1 -bor ($scan -shl 16))
+    # Windows marks the navigation keys (arrows, Ins/Del/Home/End/PgUp/PgDn)
+    # as extended keys in lParam bit 24; without it SDL never sees a proper
+    # arrow keypress and the firmware's HID state array is not updated.
+    if ('left', 'right', 'up', 'down', 'insert', 'delete', 'home', 'end',
+        'pageup', 'pagedown' -contains $name.ToLowerInvariant()) {
+        $lParam = $lParam -bor 0x01000000
+    }
+    $down = [IntPtr]$lParam
+    $up = [IntPtr]($lParam -bor 0xC0000000)
     [NeoCWin32]::PostMessage($script:winHandle, 0x100, [IntPtr]$vk, $down) | Out-Null
     Start-Sleep -Milliseconds 60
     [NeoCWin32]::PostMessage($script:winHandle, 0x101, [IntPtr]$vk, $up) | Out-Null
+    Start-Sleep -Milliseconds ([int]($InputDelay * 1000))
+}
+
+function Send-MouseMove([int]$cx, [int]$cy) {
+    # Client-area coordinates.  SDL processes WM_MOUSEMOVE even when the
+    # physical cursor is elsewhere; the emulator scales these to screen
+    # pixels for the firmware mouse state.
+    $lParam = [IntPtr]([int64](($cy -shl 16) -bor ($cx -band 0xFFFF)))
+    [NeoCWin32]::PostMessage($script:winHandle, 0x200, [IntPtr]0, $lParam) | Out-Null
+    $script:lastMouseX = $cx
+    $script:lastMouseY = $cy
+    Start-Sleep -Milliseconds ([int]($InputDelay * 1000))
+}
+
+function Send-MouseClick {
+    if (-not $script:lastMouseX) { Fail 'Send-MouseClick needs a preceding -MouseMove' }
+    $lParam = [IntPtr]([int64](($script:lastMouseY -shl 16) -bor ($script:lastMouseX -band 0xFFFF)))
+    [NeoCWin32]::PostMessage($script:winHandle, 0x201, [IntPtr]1, $lParam) | Out-Null
+    Start-Sleep -Milliseconds 60
+    [NeoCWin32]::PostMessage($script:winHandle, 0x202, [IntPtr]0, $lParam) | Out-Null
     Start-Sleep -Milliseconds ([int]($InputDelay * 1000))
 }
 
@@ -175,7 +212,14 @@ try {
     Save-Window $beforeShot
 
     foreach ($k in $Key) { Send-Key $k }
-    if ($Key.Count -gt 0) {
+    foreach ($mv in $MouseMove) {
+        $parts = $mv -split ','
+        if ($parts.Count -ne 2) { Fail "-MouseMove expects 'x,y' client coords, got: $mv" }
+        Send-MouseMove ([int]$parts[0]) ([int]$parts[1])
+    }
+    if ($MouseClick) { Send-MouseClick }
+    foreach ($pk in $PostKey) { Send-Key $pk }
+    if ($Key.Count -gt 0 -or $MouseMove.Count -gt 0 -or $MouseClick -or $PostKey.Count -gt 0) {
         Start-Sleep -Seconds $FinalDelay
         Save-Window $afterShot
     }
@@ -217,7 +261,9 @@ try {
     Write-Host 'PASS: scripted Neo6502 C emulator check'
     Write-Host "  screenshot: $beforeShot"
     Write-Host "  decoded:    $decodedFile"
-    if ($Key.Count -gt 0) { Write-Host "  after keys: $afterShot" }
+    if ($Key.Count -gt 0 -or $MouseMove.Count -gt 0 -or $MouseClick) {
+        Write-Host "  after keys: $afterShot"
+    }
 }
 finally {
     if ($process -and -not $process.HasExited) {

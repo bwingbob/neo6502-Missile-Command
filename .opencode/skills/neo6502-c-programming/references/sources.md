@@ -117,21 +117,45 @@ The Windows smoke check (`scripts/neo_c_smoke.ps1`) was run end-to-end with
 `-Expect 'Neo6502 C starter','Firmware API: 1.0.0','Console: 53x30'` and
 `-Key space`. It captured before/after screenshots and decoded the console.
 
+### Wrapper verification harness (missile_command project, c-port branch)
+
+A dedicated harness (`c/wraptest.c` in the `neo_missle_cmd` repository) exercised
+every wrapper this project's C port depends on, asserted through the scripted
+smoke check with keyboard and mouse injection. Verified at runtime:
+
+- graphics bank load: group 3 function 2 with destination `$FFFF`, `DERROR 0`,
+  raw `graphics.gfx` (no NEO header) into the 32 KB graphics object memory.
+- graphics function 7 draw (`image $80` = 16x16 sprite 0) plus read-pixel
+  readback matching the bank's nibble data exactly (colours 7 and 1).
+- sprites: set/position round trip (centre 160,120), collision (5 px apart,
+  radius 6 → 1), hide → collision 0.
+- mouse: present, state, move (injected `WM_MOUSEMOVE` produced changing
+  firmware coordinates), button press via injected click.
+- key status: injected left-arrow key held state (HID `0x50`).
+- blitter: simple copy round trip CPU → `$90` → CPU with busy polls, and a
+  complex 4x8 descriptor copy with stride; both `DERROR 0`, data verified.
+- stdio: `fopen`/`fprintf`/`fgets`/`fclose`/`remove` round trip on the emulator
+  storage directory.
+- Two fixes came out of this harness, both in the test tooling, not the
+  wrappers: the graphics-bank header fields are `[1]`=tiles, `[2]`=16x16
+  sprites, `[3]`=32x32 sprites (see `references/graphics.md`), and Windows
+  arrow keys need the extended-key bit on `WM_KEYDOWN`.
+
 ### Compiled but not runtime-tested
 
 These wrappers exist in `neo6502_api.c` and compile, but have **not** been
 exercised at runtime here:
 
 - palette get/set/reset
-- pixel read/write and sprite-pixel read
-- ellipse and image drawing
-- sprite reset/set/hide/position/collision
-- mouse move/show/state/present/select
-- sound reset/beep/play/status
-- all blitter calls
-- graphics-bank loading via file I/O function 2 with `$FFFF`
-- file I/O through the C stdio layer in this starter (upstream `Test-CC65-IO`
-  exercises it, but the starter does not)
+- pixel write (read was verified; write was not)
+- ellipse drawing
+- sprite reset (set/hide/position/collision were verified)
+- mouse move and show/hide (state and present were verified)
+- sound calls (all)
+- blit image (function 4; simple and complex copies were verified)
+- graphics function 37 frame count
+- controller count and per-index read (functions 2 and 3)
+- system timer reads (groups 1 function 1 wrappers)
 
 Do not treat "compiles" as "verified". See `references/testing.md` for how to
 test each one.

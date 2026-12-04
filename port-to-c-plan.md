@@ -161,28 +161,30 @@ Goal: one keystroke builds `mc.neo`, one runs it, one runs the smoke check.
 6. Sanity gate: starter-style hello program in `c/` builds, runs, exits to
    BASIC, smoke passes — before any game code exists.
 
-## Phase 1 — Verify the load-bearing UNVERIFIED wrappers
+## Phase 1 — Verify the load-bearing UNVERIFIED wrappers — **DONE**
 
-The game cannot work without sprite, mouse, blitter, and image-bank calls, and
-all of these are compile-only in the starter. Build a throwaway harness
-(`c/wraptest.c`, deleted after) that prints results to the console and assert
-them with `neo_c_smoke.ps1 -Expect`:
+Result (`c/wraptest.c`, asserted via `neo_c_smoke.ps1` with `-Storage` pointed
+at the repo `storage/` so `graphics.gfx` and the stdio test file resolve):
 
-| Call path | Test | Expect |
-|---|---|---|
-| Load `graphics.gfx` (group 3 fn 2, dest `$FFFF`) | check `DERROR`, then `neoDrawImage` a known tile and `neoReadPixel` it | error 0; pixel matches |
-| `neoSpriteSet`/`Hide`/`Pos` | move sprite 0 to (160,120), read back centre | pos = 160,120 |
-| `neoSpriteCollision` | two sprites 5 px apart, distance 6 | returns 1; hides → 0 |
-| `neoMousePresent`/`State`/`Show(0)` | print state | plausible x/y/buttons |
-| `neoKeyStatus(0x50)` | inject Left via smoke `-Key` variants | down state changes |
-| `neoBlitSimple` + `neoBlitterBusy` | CPU → graphics page copy, read pixels back | bytes match; busy drains |
-| 12-byte complex-blit descriptor | copy a 4-line strip | pixels match source |
-| `fopen`/`fprintf`/`fscanf`/`fclose` on `storage/` | round-trip a number | value matches; file exists |
+| Call path | Result |
+|---|---|
+| `graphics.gfx` load (group 3 fn 2, dest `$FFFF`) | `T1 GFXLOAD ERR=0` |
+| `neoDrawImage` + `neoReadPixel` | `T2 PX=7,1` — exact expected colours from the bank |
+| `neoSpriteSet`/`neoSpritePos` | `T3 SPRPOS=160,120` |
+| `neoSpriteCollision` (5 px, radius 6) | `T4 COLL=1`; after hide `T5 COLL=0` |
+| `neoMousePresent`/`State` | `MOUSEP=1`; injected move → `T11 MOUSE XY=145,177`; click → `T12 MBTN=1` |
+| `neoKeyStatus(LEFT)` | injected arrow → `T10 KEYLEFT OK` |
+| `neoBlitSimple` + busy poll | `T7 BLITSIM OK E=0` (CPU → `$90` → CPU round trip) |
+| `neoBlitComplex` 4x8 descriptor, stride | `T8 BLITCPX OK E=0` |
+| stdio round trip | `T9 FILE=4242`, file removed |
 
-Record every result in the skill's `sources.md` "unverified" table (upgrade or
-keep UNVERIFIED labels as evidence dictates). If a wrapper is wrong, fix it in
-`neo6502_api.c` **first** — the game is built on it. Note: `graphics.gfx` must
-be copied into the emulator's `storage/` directory for the run.
+Every wrapper behaved correctly — the three initial failures were test-tooling
+issues, now fixed and recorded in the skill: (1) the graphics-bank header is
+`[1]`=tiles, `[2]`=16x16 sprites, `[3]`=32x32 sprites, so the crosshair is
+16x16 sprite 0 drawn as image `$80` (not tile 0); (2) Windows arrow keys need
+the extended-key bit on `WM_KEYDOWN`; (3) mouse injection needed
+`-MouseMove`/`-MouseClick`/`-PostKey` support in the smoke script. The harness
+is kept as a regression tool until the Phase 9 cleanup.
 
 ## Phase 2 — Skeleton and the simulation clock
 

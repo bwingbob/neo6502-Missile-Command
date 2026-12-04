@@ -85,7 +85,10 @@ Options:
 | Option | Purpose |
 |--------|---------|
 | `-Expect 'a','b'` | Strings that must appear in the decoded console. |
-| `-Key space` | Inject a key after the first capture (repeatable). |
+| `-Key space` | Inject a key after the first capture (repeatable). Arrows and navigation keys are sent with the Windows extended-key bit so SDL sees them. |
+| `-MouseMove '480,360'` | Post `WM_MOUSEMOVE` at client coordinates (repeatable); the emulator scales these to firmware mouse coords. |
+| `-MouseClick` | Left-button press/release at the last moved position. |
+| `-PostKey space` | Keys pressed after the mouse steps. Injection order is `-Key` → `-MouseMove` → `-MouseClick` → `-PostKey`; interleave by running the script more than once. |
 | `-Storage DIR` | Pass `path:DIR` to the emulator. |
 | `-Emulator PATH` | Override the emulator; otherwise `NEO_SMOKE_EMULATOR` or known paths. |
 | `-WorkDir DIR` | Screenshot/log output directory (default `%TEMP%\neo-c-smoke`). |

@@ -148,7 +148,15 @@ Before reporting a C change as working:
 
 The starter was compiled with cc65 V2.19 and run in the Windows emulator:
 system version/timer, console I/O and colours, graphics defaults/colour/rect/
-line/text, controller read, key wait, and return to BASIC. The following
-wrappers compile but have **not** been runtime-tested here: palette get/set,
-pixel read/write, sprite set/hide/collision/position, mouse calls, sound calls,
-and all blitter calls. See `references/testing.md` for how to verify them.
+line/text, controller read, key wait, and return to BASIC.
+
+A dedicated wrapper harness (`c/wraptest.c` in the missile_command project)
+later verified at runtime: the `$FFFF` graphics-bank load, image draw via
+function 7 with pixel readback, sprite set/position/hide/collision, mouse
+present/state plus injected move and click, arrow-key status, simple and
+complex blitter copies with busy polls, and stdio file round trips. See
+`references/sources.md` for the full evidence record.
+
+Still compile-only: palette calls, pixel write, ellipse, sprite reset, mouse
+move/show, all sound calls, blit image (function 4), frame count, controller
+count/per-index read, and the system timer wrappers.

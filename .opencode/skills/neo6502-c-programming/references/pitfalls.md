@@ -330,6 +330,24 @@ here uses `204,204,204` on `0,0,68` at `x0=27 y0=60 cw=18 ch=24` for scale 3.
 Other builds differ. If decoded text is empty or reversed, capture the PNG and
 adjust `-Fg`, `-Bg`, or the geometry rather than assuming the program failed.
 
+### Arrow keys and the extended-key bit
+
+Windows reports arrows, Ins/Del/Home/End/PgUp/PgDn as **extended keys**
+(`lParam` bit 24). Posting `WM_KEYDOWN` without that bit is not seen as an
+arrow key by SDL, so the firmware's HID state array never updates and
+`neoKeyStatus(0x50)` stays 0. `neo_c_smoke.ps1` sets the bit for those key
+names automatically; custom `WM_KEYDOWN` injection must do the same. Space
+and letters are not extended and work without it.
+
+### Mouse injection
+
+`WM_MOUSEMOVE`/`WM_LBUTTONDOWN` posted to the emulator window are processed
+by SDL even when the physical cursor is elsewhere. The client-to-firmware
+coordinate transform is emulator-specific (a `WM_MOUSEMOVE` at client
+`480,360` on the Windows emulator read back as firmware `145,177`), so assert
+ranges and button bits, not exact coordinates, unless you have calibrated
+the mapping for the emulator build in use.
+
 ### Never pipe program input to emulator stdin
 
 The emulator reads SDL keyboard events. Piping stdin does nothing useful and can

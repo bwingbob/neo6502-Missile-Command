@@ -166,10 +166,22 @@ This helper is not included in the starter and has not been run here. Put
 `graphics.gfx` in the emulator storage directory and check `NEO_ERR` after the
 call. Loading into an ordinary CPU address (not `$FFFF`) uses the same call.
 
-The first bytes of `graphics.gfx` are a small header: `gfxObjectMemory[0]` is
-the tile count, `[1]` the 16x16 sprite count, `[2]` the 32x32 sprite count.
-`GFXFindImage()` uses those counts to resolve IDs. Without a loaded bank,
-drawing an image or setting a sprite image returns an error or draws nothing.
+The first bytes of `graphics.gfx` are a small header. `GFXFindImage()` bounds
+each object type against `gfxObjectMemory[type+1]`, so the effective layout is:
+
+| Offset | Meaning | This project's `graphics.gfx` |
+|--------|---------|-------------------------------|
+| 0 | format/version flag (observed `1`) | `1` |
+| 1 | 16x16 tile count | `0` |
+| 2 | 16x16 sprite count | `14` |
+| 3 | 32x32 sprite count | `0` |
+
+Data starts at offset `$0100`: tiles at `256 + id*128`, then 16x16 sprites at
+`256 + tiles*128 + id*128`, then 32x32 sprites at `256 + (tiles+spr16)*128 +
+id*512`. In this bank the crosshair is 16x16 sprite 0 (data at `$0100`), drawn
+via graphics function 7 as image `$80` and used by group 6 as sprite image `0`.
+An earlier revision of this document shifted the header fields by one; that
+was wrong and was corrected after a runtime readback test.
 
 ## Sprites
 
