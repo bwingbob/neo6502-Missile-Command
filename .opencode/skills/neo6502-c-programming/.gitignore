@@ -1,0 +1,2 @@
+# Vendored runtime checkout (fetched by scripts/setup-upstream.sh/.ps1)
+vendor/

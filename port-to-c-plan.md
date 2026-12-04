@@ -1,0 +1,348 @@
+# Missile Command: NeoBasic → C (cc65) Port Plan
+
+Convert [missile_command.bsc](missile_command.bsc) into a C program built with
+cc65 and PeteGollan's `Neo6502-programs` runtime, developed and verified in VS
+Code on this Windows machine (build in WSL, run in the Windows emulator).
+
+Guides: `.opencode/skills/neo6502-c-programming/references/porting-basic.md`
+(mapping table, traps, porting order) and `references/testing.md` (scripted
+verification). `missile_command.bsc` remains the behavioural source of truth
+throughout; nothing in this plan edits it.
+
+## Why C, and what "done" means
+
+The optimisation plan (`optimize-plan.md`) drove the BASIC build from ~453 cs
+down to ~11–17 cs per frame at low/high load. That is still far from a 20 ms
+PAL frame: the frame budget, not the algorithms, is now the constraint — the
+per-frame cost is BASIC interpretation, dispatch, and API-call overhead.
+
+Success criteria for the C port:
+
+1. **Gameplay parity.** Same rules, pacing, collision radii, wave structure,
+   scoring, and controls as the current `.bsc` build, checked side by side.
+2. **Frame budget.** Full update + draw completes inside a 20 ms v-blank at
+   maximum load (8 enemies / 8 ABMs / 10 explosions), measured with the
+   firmware timer, not estimated.
+3. **Clean exits.** ESC returns to NeoBASIC; highscore survives via
+   `storage/HIGS`.
+4. **Every claim verified.** Build exit 0, scripted smoke checks pass, and any
+   wrapper not exercised at runtime is labelled UNVERIFIED.
+
+## Invariants
+
+- `missile_command.bsc` stays untouched and runnable while the port proceeds;
+  the C build lives in `c/` and is compared against the BASIC build.
+- Port one subsystem per phase; never restructure and translate the same code
+  in one step.
+- Behavioural decisions (radii, speeds, tick logic) are copied literally from
+  `.bsc`; changes are made only in a dedicated, measured pass.
+- BASIC-only infrastructure (benchmark harness, `PROFILE.*.DAT` writers,
+  opt-in storage triggers) is not ported; C replacements are noted per phase.
+- Generated artefacts (`.nee`, `.neo`, `.map`, `.o`, `memory.dump`) are never
+  committed or hand-edited.
+
+## What is being ported (inventory)
+
+- 63 procedures, main loop at lines 210–321: free-running input poll until the
+  next 4 cs tick, then batch 1–4 elapsed ticks (`sim.steps`), update
+  explosions → ABMs → enemies with mouse re-reads between passes, deferred
+  dynamic redraw, `Draw.Frame()`, wave-end check.
+- Entities: 8 enemy slots (kind/target/dodge, 32-vertex trail ring each),
+  40 px X-zone buckets (`zone.count`, `zone.item(63)`), 8 ABM slots (8.8
+  fixed-point velocity + remainder arrays, launch-time target), 10 explosion
+  slots (age/radius, hit²/dodge² thresholds, slot reuse when full), 6 cities +
+  1 base (`ground.y = 206`).
+- Accepted optimisations that become the **default C path** (no storage
+  trigger needed): launch-time fixed-point paths, explosion-centric
+  collision, deferred redraw batching, overload guard (`abm.active >= 8`),
+  oldest-slot explosion reuse, pixelated explosions, one stored dodge
+  direction, 4-turn enemy / 5-turn rotation where it still pays.
+- **Zones (`enemy.zone`, `zone.item`)**: a BASIC CPU optimisation for a scan
+  that is nearly free in C. Plan: port zone-free (linear 8-slot scans), keep
+  the `.bsc` zone logic as reference, add zones back only if the C frame
+  budget is ever threatened. This is a deliberate, documented deviation.
+- Opt-in `BLIT.ENABLE` scenery cache in graphics RAM page `$90` ($90:4000,
+  320×50 strip, header-checked, BASIC-restore fallback near active
+  explosions): ported as the default path with the same fallback.
+- Input: absolute mouse aim (`mouse.last.x = -1` sentinel), held HID keys
+  (`80/79/82/81`, fire `29` = Z), fire debounce (`fire.was`), ESC quit.
+- Crosshair is sprite 0 (`image $80 anchor 5` in BASIC → group 6 image `0`,
+  anchor 5 in C); everything else is bitmap drawing.
+- Files: `storage/HIGS` highscore read/write; `graphics.gfx` loaded via
+  `gload` → group 3 function 2 with destination `$FFFF` in C.
+- Console/status UI on the 53×30 text grid; graphics text elsewhere.
+
+## Target architecture
+
+```text
+c/
+  main.c            entry, main loop, wave/game flow, highscore
+  game.h            constants, entity structs, shared config, build flags
+  entities.c/.h     enemies, ABMs, explosions: spawn/split/dodge/update/fire
+  collide.c/.h      explosion-centric enemy collision kernel, hit/impact calls
+  input.c/.h        mouse aim, held keys, fire/quit
+  render.c/.h       trails, explosions, cities/base/ridge, status, aim, redraw
+  scenery.c/.h      blit cache capture/patch, Restore.Scenery.Band
+  ui.c/.h           title, wave intro/bonus, game over screens
+  neo6502_api.c/.h  copied from the skill starter (typed wrappers)
+  neo6502.cfg       copied from the skill starter
+  build.sh          multi-source cc65 build + exec.zip packaging (Linux/WSL)
+  build.ps1         Windows wrapper (native cl65 or WSL delegation)
+  .gitignore        artefacts
+.vscode/
+  tasks.json        build/run/smoke tasks
+  c_cpp_properties.json
+```
+
+Entity structs (exactly the BASIC arrays, renamed to C identifiers):
+
+```c
+typedef struct {                 /* 8 of these; trail ring replaces vtx/vty */
+    int16_t  x, y;               /* fixed-point pixel << 8 in .rx/.ry analog */
+    int16_t  vx, vy;             /* 8.8 velocity, computed at spawn */
+    int16_t  rx, ry;             /* 8.8 position remainders */
+    uint8_t  kind, alive, target, dodgeDir;
+    int16_t  lastTick;           /* per-slot catch-up, as in .bsc */
+    uint8_t  vtxN;               /* trail ring count */
+    int16_t  vtx[32], vty[32];
+    /* drawnx/drawny/last for incremental head drawing */
+} Enemy;
+
+typedef struct { ... } Abm;      /* 8 slots: x,y,vx,vy,rx,ry,tx,ty,... */
+typedef struct { ... } Explosion;/* 10 slots: x,y,age,radius,hit2,dodge2,... */
+```
+
+All state is file-scope static (no heap, no large stack arrays). Budget check:
+8×(32×4 B trails) + 8×~24 B + 10×~24 B + constants ≈ 1.5 KB — trivial against
+the $EE00-byte RAM region; the 1 KB stack only has to hold call frames (keep
+`--static-locals` from the starter build; the code has no recursion).
+
+## Phase 0 — Toolchain and VS Code wiring
+
+Goal: one keystroke builds `mc.neo`, one runs it, one runs the smoke check.
+
+1. Vendor the runtime so Windows paths work for both the build and
+   IntelliSense:
+   `powershell ... setup-upstream.ps1` → clones into
+   `.opencode/skills/neo6502-c-programming/vendor/Neo6502-programs`
+   (the script's default destination). cc65 stays in WSL
+   (`/tmp/neocskill/cc65/bin`; consider moving to `~/cc65` for permanence).
+2. Create `c/build.sh` from the starter's, extended to a source list
+   (`main.c entities.c collide.c input.c render.c scenery.c ui.c
+   neo6502_api.c`) with the same flags
+   (`--static-locals -t none -C neo6502.cfg -O --cpu 65c02`, both `--lib-path`s,
+   `-m mc.map`) and `exec.zip` packaging to `mc.neo`. Keep `NEO_C_ROOT`
+   discovery; the vendor path becomes the first candidate.
+3. Create `c/build.ps1` (copy of starter's, same source list), so VS Code can
+   stay on Windows PowerShell.
+4. `.vscode/tasks.json` (PowerShell runner on Windows):
+
+   | Task | Command | Notes |
+   |---|---|---|
+   | `C: build` (default, group build) | `build.ps1` in `c/` | problemMatcher below |
+   | `C: run emulator` | `& T:\bobwi\Projects\neo6502\neo.exe c\mc.neo` | fresh process each run |
+   | `C: smoke` | `neo_c_smoke.ps1 c\mc.neo -Expect ...` | per-phase expectations |
+   | `BASIC: check+tokenise` | existing `build.sh` | unchanged |
+   | `BASIC: run` | `neo.exe missile_command.bas@page exec` | side-by-side reference |
+
+   cc65 problem matcher (`file(line): Error: msg` — confirm against your
+   build's output on first use):
+
+   ```json
+   "problemMatcher": { "owner": "cc65", "fileLocation": ["relative", "${workspaceFolder}/c"],
+     "pattern": [{ "regexp": "^(.*):(\\d+):\\s+(Error|Warning):\\s+(.*)$",
+                   "file": 1, "line": 2, "severity": 3, "message": 4 }] }
+   ```
+
+5. `.vscode/c_cpp_properties.json`: `includePath` =
+   `c/`, `.../vendor/Neo6502-programs/Neo6502inc`; `intelliSenseMode:
+   gcc-x86`; define `__fastcall__=` (cc65 keyword, unknown to IntelliSense).
+   IntelliSense is a courtesy — the compiler is the authority.
+6. Sanity gate: starter-style hello program in `c/` builds, runs, exits to
+   BASIC, smoke passes — before any game code exists.
+
+## Phase 1 — Verify the load-bearing UNVERIFIED wrappers
+
+The game cannot work without sprite, mouse, blitter, and image-bank calls, and
+all of these are compile-only in the starter. Build a throwaway harness
+(`c/wraptest.c`, deleted after) that prints results to the console and assert
+them with `neo_c_smoke.ps1 -Expect`:
+
+| Call path | Test | Expect |
+|---|---|---|
+| Load `graphics.gfx` (group 3 fn 2, dest `$FFFF`) | check `DERROR`, then `neoDrawImage` a known tile and `neoReadPixel` it | error 0; pixel matches |
+| `neoSpriteSet`/`Hide`/`Pos` | move sprite 0 to (160,120), read back centre | pos = 160,120 |
+| `neoSpriteCollision` | two sprites 5 px apart, distance 6 | returns 1; hides → 0 |
+| `neoMousePresent`/`State`/`Show(0)` | print state | plausible x/y/buttons |
+| `neoKeyStatus(0x50)` | inject Left via smoke `-Key` variants | down state changes |
+| `neoBlitSimple` + `neoBlitterBusy` | CPU → graphics page copy, read pixels back | bytes match; busy drains |
+| 12-byte complex-blit descriptor | copy a 4-line strip | pixels match source |
+| `fopen`/`fprintf`/`fscanf`/`fclose` on `storage/` | round-trip a number | value matches; file exists |
+
+Record every result in the skill's `sources.md` "unverified" table (upgrade or
+keep UNVERIFIED labels as evidence dictates). If a wrapper is wrong, fix it in
+`neo6502_api.c` **first** — the game is built on it. Note: `graphics.gfx` must
+be copied into the emulator's `storage/` directory for the run.
+
+## Phase 2 — Skeleton and the simulation clock
+
+- `main.c`: title placeholder, firmware version/screen-size banner, then the
+  main loop **ported literally** from lines 210–321: free-running
+  `Poll.Fire()`-stub + ESC check until `now - last >= 4` (100 Hz
+  `neoGetTimer32()`, unsigned wrap-safe subtraction), `steps` clamp 1..4,
+  `sim.last += steps*4`, resync if `> 40` behind. Per-slot `lastTick`
+  catch-up fields carried over.
+- Compile-time instrumentation: `#ifdef MC_PROFILE` frame-time accumulation
+  (start/end `neoGetTimer32()` around update+draw, flushed as a console line
+  every 500 cs) — replaces the BASIC profiler for the Phase 9 comparison.
+- Acceptance: build exit 0; smoke shows banner; ESC returns to NeoBASIC;
+  map shows `STARTUP` at `$0800`, `__STACKSIZE__` `$0400`.
+
+## Phase 3 — Static scene
+
+- Load `graphics.gfx` once at startup (Phase 1 harness now productionised).
+- Port `Ridge.Segment`, `Draw.Ridge`, `Draw.Background`, `Draw.City`,
+  `Draw.Base`, `Draw.Status`, `Draw.Ammo.Dots`, `Begin.Playfield` with BASIC
+  colours/coordinates verbatim; capture the clean playfield state the cache
+  will snapshot later.
+- Acceptance: screenshot of C title/playfield vs the BASIC build at the same
+  state — same ridge silhouette, city footprints, base, status text (visual
+  compare; console text asserted via smoke).
+
+## Phase 4 — Input
+
+- Port `Read.Mouse`, `Move.Aim` (clamps 8..312 / 8..185, pause-cap 10),
+  `Poll.Fire` (HID Z + mouse button, `fire.was` debounce, overload guard:
+  reject when `abm.active >= 8`, no ammo spent), `Read.Movement` (held
+  `80/79/82/81`, `aim.speed = 2`).
+- `input.c` polls in the same order/positions as `.bsc` (between update
+  passes) since that ordering is part of the measured behaviour.
+- Acceptance: smoke `-Key left/right/z` scripts move the crosshair and fire;
+  mouse injection is manual (scripted mouse-move is not available — record
+  as such); ESC quits; firing with 8 active ABMs does nothing and doesn't
+  consume ammo.
+
+## Phase 5 — Simulation core (largest phase)
+
+Port in this order, testing each with a fixed-population workload (the C
+analogue of `Setup.Enemy.Benchmark`: seed N slots, run M ticks, print
+positions/checksums to console — no rendering):
+
+1. `Fire.ABM` + `Update.ABMs` (8.8 velocity from launch target, crossing
+   tests, target radius² ≤ 36) — `.bsc` already has the accepted fixed-point
+   form; copy it, don't redesign.
+2. `Create.Explosion`, `Update.Explosions`, oldest-slot reuse, round-robin
+   5-turn scheduling (default in C), pixelated renderer constants.
+3. `Spawn.Enemy`, `Setup.Enemy.Slot`, `Split.Enemy` (MIRV), `Update.Enemies`
+   with per-slot `lastTick` catch-up and 4-turn rotation, `Dodge.Enemy` with
+   one stored escape direction.
+4. `collide.c`: explosion-centric `Explosion.Hit.Enemies` (X-range reject,
+   then squared distance; skip ground-level explosions unless benchmark
+   flag), hit²/dodge² thresholds verbatim, ground impact `enemy.y >= 206`.
+5. Side effects: `Destroy.Enemy`, `Impact.Enemy`, `Destroy.City`,
+   `Hit.Base`, `Check.Cities` — these touch cities/score/trails, so they
+   arrive with minimal stub rendering and get full verification in Phase 6.
+- Acceptance: the seeded workload prints identical positions/counts to a
+  BASIC build running the same benchmark trigger (use `benchmark.enabled` in
+  a scratch `.bsc` copy if needed, comparing after N ticks); frame-time
+  instrumentation reports update cost well inside budget already.
+
+## Phase 6 — Rendering and trails
+
+- Port `Draw.Trail.Segment`, `Draw.Enemy.Trail`, `Clear.Enemy.Trail`
+  (bounding-box clear + scenery restore + `Redraw.Dynamic`, as the accepted
+  BASIC path), ABM trail cleanup, `Draw.Explosion`,
+  `Clear.Explosion.Area/Frame`, `Request.Redraw`/`Redraw.Dynamic` with the
+  deferred-batch default, `Draw.Frame`, `Draw.Aim` (sprite 0, anchor 5,
+  image `0`; hide on menu screens).
+- Crosshair sprite verification from Phase 1 gets its first real use here.
+- Acceptance: full game is now playable end-to-end in the emulator; scripted
+  key runs reach wave transitions; screenshots compared against BASIC for
+  trails, blasts, cities, status. Check no stale pixels after
+  destruction/bonus-city rebuild (the known artifact class from the BASIC
+  work).
+
+## Phase 7 — Scenery blitter cache
+
+- Port `Blit.Wait`, `Blit.Simple`, `Blit.Cache.Patch`,
+  `Restore.Scenery.Band` into `scenery.c`, default-on, with the BASIC-restore
+  fallback near active explosions and the header check (blit.gfx.end ≤ $4000)
+  from `.bsc` lines 73–95. Keep the same error-reporting (never silent).
+- `PAPER_*`/clearing interplay: capture the cache after the clean playfield,
+  refresh city/base regions after repaint — same order as `.bsc`.
+- Acceptance: `neoReadPixel` spot-checks (printed via a debug build) match
+  the pristine playfield after restores; frame-time delta measured; complex
+  blit used where `.bsc` uses it.
+
+## Phase 8 — Game flow
+
+- `Start.Game`, `Start.Wave` (wave/smart budgets, spawn pacing,
+  `city.alive` persistence between waves), `Check.Wave.End`, `End.Wave`,
+  `Award.Bonus.Cities`, `Show.Title`, `Show.Wave.Intro`,
+  `Show.Wave.Bonus`, `Show.Game.Over`, highscore load/save (`fopen`
+  `storage/HIGS`; replace `exists()` with `access("HIGS", 0)`).
+- Acceptance: a scripted key run plays title → waves → game over → restart;
+  bonus-city rebuild and city persistence verified; highscore survives an
+  emulator restart (file persists in `storage/`).
+
+## Phase 9 — Parity measurement and optimisation pass
+
+- Metrics (both builds, same scripted inputs): mean/95th/max frame cs at
+  low (2/2/1), medium (5/5/3), high (8/8/10) loads; update-pass splits
+  (explosions/ABMs/enemies/draw). BASIC baselines are in `optimize-plan.md`
+  (16.35–17.26 cs at high load).
+- Target: whole frame ≤ 2 cs mean at high load (comfortably inside a 20 ms
+  v-blank), no stall > 4 cs. Only then consider further optimisation —
+  and if any is needed, prefer algorithmic (the arcade patterns already
+  applied) over cleverness; inline asm is almost certainly unnecessary.
+- Optional refinement (explicitly a change, not a port): vblank-locked
+  presentation using `neoFrameCount()` instead of timer-paced draws.
+- Cleanup: remove `wraptest.c`/benchmark scaffolding, decide each `.bsc`
+  opt-in trigger's C fate explicitly, update skill docs with anything new
+  learned, final regression checklist.
+
+## Verification strategy (applies to every phase)
+
+1. `build.ps1`/`build.sh` exit 0; zero new compiler/linker warnings.
+2. `mc.map`: `STARTUP`/`CODE` at `$0800`; total RAM well under `$EE00`;
+   stack untouched at `$0400`.
+3. Fresh emulator run `neo mc.neo` (never `@800 cold`).
+4. `neo_c_smoke.ps1` with phase-specific `-Expect` strings and `-Key`
+   sequences; prefer converting a visual claim into a printed value
+   (`neoReadPixel`, counts, checksums) so the console decoder can assert it.
+5. Side-by-side against `missile_command.bas@page exec` for the same inputs;
+   keep both runnable until Phase 9.
+6. File I/O only in `storage/`; confirm artefacts land there.
+7. Update UNVERIFIED labels as evidence arrives; never claim an unexercised
+   path works.
+
+## Risks and traps (from both skills; top items for this port)
+
+| Risk | Mitigation |
+|---|---|
+| Sprite/mouse/blitter/image-load wrappers are UNVERIFIED and load-bearing | Phase 1 harness before any game code; fix wrappers first |
+| cc65 `int` is 16-bit | `int16_t`/`uint16_t` everywhere; cast before multiply (`(int32_t)a*b`); port the existing 8.8 arithmetic literally |
+| 1 KB stack | all entity state static; `--static-locals` kept; no recursion; check map |
+| Console text overwrites graphics pixels | draw status after scene, as BASIC already does; `PAPER_BLACK_TRANSP` is black, not transparent |
+| Blitter is async | poll `neoBlitterBusy()` before reading/next blit — `Blit.Wait` pattern ported as-is |
+| `graphics.gfx` path/`$FFFF` destination | Phase 1 test; file lives in emulator `storage/` |
+| Mouse can't be scripted in the smoke harness | automated checks cover keys/quit/state; mouse is manual-test with notes |
+| Divergence drift between two builds | phases gated on comparisons; never change gameplay in a translation commit |
+| Zones skipped | documented deviation; only revisit if C frame budget is ever at risk |
+
+## Suggested order of work (task-sized)
+
+1. Phase 0 scripts + VS Code files + hello gate.
+2. Phase 1 wrapper harness (incl. `neo6502_api.c` fixes it exposes).
+3. Phase 2 loop + profile macro.
+4. Phase 3 static scene + screenshot compare.
+5. Phase 4 input + fire guard.
+6. Phase 5 ABMs → explosions → enemies (+ benchmark workload).
+7. Phase 6 trails/explosions rendering + crosshair sprite.
+8. Phase 7 blit cache.
+9. Phase 8 game flow + highscore.
+10. Phase 9 measurement, cleanup, doc updates.
+
+Phases 1–4 are each well under a session; Phase 5 is the big one and can be
+split (ABM/explosion/enemy sub-phases, each independently verified against
+the seeded workload).

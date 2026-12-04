@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Build the Missile Command C port and package it as mc.neo.
+#
+# Requirements:
+#   - cc65 (cl65) on PATH, in /tmp/neocskill/cc65/bin, or set CL65
+#   - PeteGollan's Neo6502-programs checkout (see the skill's setup-upstream
+#     scripts); vendored into .opencode/skills/neo6502-c-programming/vendor
+#   - Python 3 and exec.zip (set NEO_EXECZIP, or pass --no-package)
+#
+# Usage: ./build.sh [--no-package]
+
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd -- "$HERE/.." && pwd)"
+APP="mc"
+PACKAGE=1
+
+while (($#)); do
+    case "$1" in
+        --no-package) PACKAGE=0; shift ;;
+        -h|--help)
+            sed -n '2,14p' "$0"
+            exit 0
+            ;;
+        *) echo "unknown option: $1" >&2; exit 2 ;;
+    esac
+done
+
+SOURCES=(
+    main.c
+    entities.c
+    collide.c
+    input.c
+    render.c
+    scenery.c
+    ui.c
+    neo6502_api.c
+)
+
+find_root() {
+    if [[ -n "${NEO_C_ROOT:-}" ]]; then
+        printf '%s\n' "$NEO_C_ROOT"
+        return 0
+    fi
+    local candidate
+    for candidate in \
+        "$ROOT/.opencode/skills/neo6502-c-programming/vendor/Neo6502-programs" \
+        "$HOME/.local/share/neo6502-c/Neo6502-programs" \
+        "/tmp/neocskill/Neo6502-programs"; do
+        if [[ -d "$candidate/Neo6502_nonelib" && -d "$candidate/Neo6502_libs" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_cl65() {
+    if [[ -n "${CL65:-}" ]]; then
+        printf '%s\n' "$CL65"
+        return 0
+    fi
+    if command -v cl65 >/dev/null 2>&1; then
+        command -v cl65
+        return 0
+    fi
+    local candidate
+    for candidate in /tmp/neocskill/cc65/bin/cl65 "$HOME/cc65/bin/cl65"; do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+ROOTRUNTIME="$(find_root || true)"
+if [[ -z "$ROOTRUNTIME" ]]; then
+    cat >&2 <<'EOF'
+ERROR: PeteGollan's Neo6502-programs checkout was not found.
+
+Run:
+  powershell -NoProfile -ExecutionPolicy Bypass -File ^
+    .opencode\skills\neo6502-c-programming\scripts\setup-upstream.ps1
+
+or set NEO_C_ROOT to the checkout directory.
+EOF
+    exit 1
+fi
+
+CL65BIN="$(find_cl65 || true)"
+if [[ -z "$CL65BIN" ]]; then
+    echo "ERROR: cl65 not found. Install cc65 or set CL65." >&2
+    exit 1
+fi
+
+SRC=()
+for s in "${SOURCES[@]}"; do
+    SRC+=("$HERE/$s")
+done
+
+echo "Using upstream: $ROOTRUNTIME"
+"$CL65BIN" \
+    --lib-path "$ROOTRUNTIME/Neo6502_nonelib" \
+    --lib-path "$ROOTRUNTIME/Neo6502_libs" \
+    -I "$ROOTRUNTIME/Neo6502inc" \
+    --static-locals \
+    -t none \
+    -C "$HERE/neo6502.cfg" \
+    -O \
+    --cpu 65c02 \
+    -m "$HERE/$APP.map" \
+    -o "$HERE/$APP.nee" \
+    "${SRC[@]}" \
+    "$ROOTRUNTIME/Neo6502_libs/api.lib"
+
+echo "Built $HERE/$APP.nee"
+
+if ((PACKAGE == 0)); then
+    exit 0
+fi
+
+EXECZIP="${NEO_EXECZIP:-}"
+if [[ -z "$EXECZIP" ]]; then
+    for candidate in \
+        "$ROOT/../neo6502/exec.zip" \
+        "$HOME/Documents/neo6502/exec.zip"; do
+        if [[ -f "$candidate" ]]; then
+            EXECZIP="$candidate"
+            break
+        fi
+    done
+fi
+if [[ -z "$EXECZIP" || ! -f "$EXECZIP" ]]; then
+    echo "WARNING: exec.zip not found; $APP.nee is built but not packaged." >&2
+    echo "         Set NEO_EXECZIP=/path/to/exec.zip and re-run." >&2
+    exit 0
+fi
+
+( cd "$HERE" && python3 "$EXECZIP" "$APP.nee@800" run@800 -o"$APP.neo" )
+echo "Packaged $HERE/$APP.neo"

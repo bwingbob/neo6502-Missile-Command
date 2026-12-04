@@ -1,0 +1,57 @@
+/*
+ * entities.h - enemy, ABM, and explosion state (ported from missile_command.bsc).
+ *
+ * Phase 5 (port-to-c-plan.md).  Structs mirror the .bsc arrays exactly:
+ * 8 enemy slots with a 32-vertex bounded trail ring, 8 ABM slots with 8.8
+ * fixed-point velocity and remainder, 10 explosion slots with slot reuse.
+ */
+
+#ifndef ENTITIES_H
+#define ENTITIES_H
+
+#include <stdint.h>
+
+#include "game.h"
+
+typedef struct {
+    int16_t  x, y;              /* integer position                      */
+    int16_t  rx, ry;            /* 8.8 position remainders (.bsc .rx/.ry) */
+    int16_t  vx, vy;            /* 8.8 velocity per tick                 */
+    int16_t  sx, sy;            /* spawn point (straight-trail fallback) */
+    uint8_t  kind;              /* normal / smart / mirv                 */
+    uint8_t  alive;
+    uint8_t  target;
+    uint8_t  dodgeDir;          /* one stored escape direction           */
+    int16_t  lastTick;          /* per-slot catch-up (.bsc enemy.last)   */
+    uint16_t drawnX, drawnY;    /* incremental head draw state           */
+    uint8_t  vtxN;              /* trail ring count (0..TRAIL_VERTS)     */
+    uint8_t  zone;              /* unused in C (see game.h); kept for map */
+} Enemy;
+
+typedef struct {
+    int16_t  x, y;
+    int16_t  rx, ry;
+    int16_t  vx, vy;
+    int16_t  tx, ty;            /* launch-time target (.bsc abm.tx/.ty)  */
+    uint8_t  alive;
+    int16_t  lastTick;
+    uint16_t drawnX, drawnY;
+} Abm;
+
+typedef struct {
+    int16_t  x, y;
+    uint8_t  age;
+    uint8_t  alive;
+    uint8_t  radius;
+    uint8_t  drawn;
+    uint16_t hit2, dodge2;      /* squared thresholds                    */
+    int16_t  lastTick;
+    uint8_t  hadTarget;         /* ended an ABM flight: erase its trail  */
+    int16_t  tx, ty;
+} Explosion;
+
+extern Enemy      g_enemies[MAX_ENEMIES];
+extern Abm        g_abms[ABM_SLOTS];
+extern Explosion  g_explosions[EXP_SLOTS];
+
+#endif /* ENTITIES_H */
