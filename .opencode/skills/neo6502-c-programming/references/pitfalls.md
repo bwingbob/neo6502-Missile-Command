@@ -351,11 +351,12 @@ and letters are not extended and work without it.
 ### Mouse injection
 
 `WM_MOUSEMOVE`/`WM_LBUTTONDOWN` posted to the emulator window are processed
-by SDL even when the physical cursor is elsewhere. The client-to-firmware
-coordinate transform is emulator-specific (a `WM_MOUSEMOVE` at client
-`480,360` on the Windows emulator read back as firmware `145,177`), so assert
-ranges and button bits, not exact coordinates, unless you have calibrated
-the mapping for the emulator build in use.
+by SDL, but `HWUpdateMouse` samples `SDL_GetMouseState` — the real cursor —
+and maps it through the centred display rect: firmware =
+`(client - rectOffset) / SCALE`. Live cursor events race injected ones, so
+assert ranges, clamps, and button bits rather than exact coordinates. A
+`WM_MOUSEMOVE` outside the display rect is ignored entirely, so a click
+injection needs a prior move to a position inside it.
 
 ### Line rasterizer uses floating-point accumulation (EFLA)
 

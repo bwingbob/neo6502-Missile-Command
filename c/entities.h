@@ -61,4 +61,8 @@ void entities_update_explosions(void);
 void entities_update_abms(void);
 void entities_update_enemies(void);
 
+/* .bsc Fire.ABM (lines 968-1024): overload guard, slot search, launch-time
+ * 8.8 velocity, ammo decrement.  Phase 5 fills the body. */
+void entities_fire_abm(void);
+
 #endif /* ENTITIES_H */

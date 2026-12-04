@@ -137,4 +137,11 @@ extern uint8_t   g_enemyN;         /* .bsc enemy.n                          */
 extern uint8_t   g_abmActive;
 extern uint8_t   g_expActive;
 
+/* Input state (Phase 4). */
+extern int16_t   g_mouseLastX;     /* .bsc mouse.last.x (-1 sentinel)       */
+extern int16_t   g_mouseLastY;     /* .bsc mouse.last.y                     */
+extern uint8_t   g_mousePress;     /* .bsc mouse.press (this poll)          */
+extern uint32_t  g_lastMove;       /* .bsc last.move (cs, Move.Aim pacing)  */
+extern uint16_t  g_dbgFires;       /* MC_DEBUG: fire_abm() call counter     */
+
 #endif /* GAME_H */

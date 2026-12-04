@@ -46,3 +46,10 @@ uint32_t  g_nextSpawn;
 uint8_t   g_enemyN;
 uint8_t   g_abmActive;
 uint8_t   g_expActive;
+
+/* Input state; mouse.last starts at the -1 sentinel (.bsc lines 24-25). */
+int16_t   g_mouseLastX = -1;
+int16_t   g_mouseLastY = -1;
+uint8_t   g_mousePress;
+uint32_t  g_lastMove;
+uint16_t  g_dbgFires;

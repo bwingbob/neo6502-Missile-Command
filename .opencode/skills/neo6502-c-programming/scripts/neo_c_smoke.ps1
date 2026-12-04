@@ -26,6 +26,7 @@ param(
 
     [string[]]$Expect = @(),
     [string[]]$Key = @(),
+    [string[]]$KeyHold = @(),
     [string[]]$MouseMove = @(),
     [switch]$MouseClick,
     [string[]]$PostKey = @(),
@@ -139,7 +140,7 @@ function Save-Window([string]$path) {
     Write-Host "Captured $path"
 }
 
-function Send-Key([string]$name) {
+function Get-VirtualKey([string]$name) {
     $map = @{
         'space' = 0x20; 'return' = 0x0D; 'enter' = 0x0D; 'escape' = 0x1B; 'esc' = 0x1B
         'left' = 0x25; 'up' = 0x26; 'right' = 0x27; 'down' = 0x28
@@ -149,29 +150,46 @@ function Send-Key([string]$name) {
         's' = 0x53; 't' = 0x54; 'u' = 0x55; 'v' = 0x56; 'w' = 0x57; 'x' = 0x58
         'y' = 0x59; 'z' = 0x5A
     }
-    $vk = if ($map.ContainsKey($name.ToLowerInvariant())) {
-        [uint32]$map[$name.ToLowerInvariant()]
-    } elseif ($name -match '^0x[0-9a-fA-F]+$') {
-        [Convert]::ToUInt32($name, 16)
-    } elseif ($name -match '^\d+$') {
-        [uint32]$name
-    } else {
-        Fail "unknown key name: $name (use space/return/escape/arrow/a-z or a VK number)"
+    if ($map.ContainsKey($name.ToLowerInvariant())) {
+        return [uint32]$map[$name.ToLowerInvariant()]
     }
+    if ($name -match '^0x[0-9a-fA-F]+$') {
+        return [Convert]::ToUInt32($name, 16)
+    }
+    if ($name -match '^\d+$') {
+        return [uint32]$name
+    }
+    Fail "unknown key name: $name (use space/return/escape/arrow/a-z or a VK number)"
+}
+
+function Get-KeyLParam([uint32]$vk) {
     $scan = [NeoCWin32]::MapVirtualKey($vk, 0)
     $lParam = [int64](1 -bor ($scan -shl 16))
     # Windows marks the navigation keys (arrows, Ins/Del/Home/End/PgUp/PgDn)
     # as extended keys in lParam bit 24; without it SDL never sees a proper
     # arrow keypress and the firmware's HID state array is not updated.
-    if ('left', 'right', 'up', 'down', 'insert', 'delete', 'home', 'end',
-        'pageup', 'pagedown' -contains $name.ToLowerInvariant()) {
+    if ($vk -in 0x25, 0x26, 0x27, 0x28, 0x21, 0x22, 0x23, 0x24, 0x2D, 0x2E) {
         $lParam = $lParam -bor 0x01000000
     }
-    $down = [IntPtr]$lParam
-    $up = [IntPtr]($lParam -bor 0xC0000000)
-    [NeoCWin32]::PostMessage($script:winHandle, 0x100, [IntPtr]$vk, $down) | Out-Null
+    return $lParam
+}
+
+function Send-Key([string]$name) {
+    $vk = Get-VirtualKey $name
+    $lParam = Get-KeyLParam $vk
+    [NeoCWin32]::PostMessage($script:winHandle, 0x100, [IntPtr]$vk, [IntPtr]$lParam) | Out-Null
     Start-Sleep -Milliseconds 60
-    [NeoCWin32]::PostMessage($script:winHandle, 0x101, [IntPtr]$vk, $up) | Out-Null
+    [NeoCWin32]::PostMessage($script:winHandle, 0x101, [IntPtr]$vk, [IntPtr]($lParam -bor 0xC0000000)) | Out-Null
+    Start-Sleep -Milliseconds ([int]($InputDelay * 1000))
+}
+
+function Send-KeyHold([string]$name, [double]$seconds) {
+    # Hold a key down so held-key paths (neoKeyStatus polling) see it.
+    $vk = Get-VirtualKey $name
+    $lParam = Get-KeyLParam $vk
+    [NeoCWin32]::PostMessage($script:winHandle, 0x100, [IntPtr]$vk, [IntPtr]$lParam) | Out-Null
+    Start-Sleep -Milliseconds ([int]($seconds * 1000))
+    [NeoCWin32]::PostMessage($script:winHandle, 0x101, [IntPtr]$vk, [IntPtr]($lParam -bor 0xC0000000)) | Out-Null
     Start-Sleep -Milliseconds ([int]($InputDelay * 1000))
 }
 
@@ -220,6 +238,11 @@ try {
     Save-Window $beforeShot
 
     foreach ($k in $Key) { Send-Key $k }
+    foreach ($kh in $KeyHold) {
+        $parts = $kh -split ','
+        if ($parts.Count -ne 2) { Fail "-KeyHold expects 'name,seconds', got: $kh" }
+        Send-KeyHold $parts[0] ([double]$parts[1])
+    }
     foreach ($mv in $MouseMove) {
         $parts = $mv -split ','
         if ($parts.Count -ne 2) { Fail "-MouseMove expects 'x,y' client coords, got: $mv" }
@@ -227,7 +250,7 @@ try {
     }
     if ($MouseClick) { Send-MouseClick }
     foreach ($pk in $PostKey) { Send-Key $pk }
-    if ($Key.Count -gt 0 -or $MouseMove.Count -gt 0 -or $MouseClick -or $PostKey.Count -gt 0) {
+    if ($Key.Count -gt 0 -or $KeyHold.Count -gt 0 -or $MouseMove.Count -gt 0 -or $MouseClick -or $PostKey.Count -gt 0) {
         Start-Sleep -Seconds $FinalDelay
         Save-Window $afterShot
     }
@@ -241,7 +264,7 @@ try {
     & python @decodeArgs | Out-File -FilePath $decodedFile -Encoding utf8
     if ($LASTEXITCODE -ne 0) { Fail 'console decode failed' }
 
-    if ($Key.Count -gt 0) {
+    if ($Key.Count -gt 0 -or $KeyHold.Count -gt 0 -or $MouseMove.Count -gt 0 -or $MouseClick -or $PostKey.Count -gt 0) {
         $afterDecoded = Join-Path $WorkDir 'decoded-after.txt'
         $decodeAfterArgs = @(
             $Decoder,
@@ -269,7 +292,7 @@ try {
     Write-Host 'PASS: scripted Neo6502 C emulator check'
     Write-Host "  screenshot: $beforeShot"
     Write-Host "  decoded:    $decodedFile"
-    if ($Key.Count -gt 0 -or $MouseMove.Count -gt 0 -or $MouseClick) {
+    if ($Key.Count -gt 0 -or $KeyHold.Count -gt 0 -or $MouseMove.Count -gt 0 -or $MouseClick -or $PostKey.Count -gt 0) {
         Write-Host "  after keys: $afterShot"
     }
 }

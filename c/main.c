@@ -241,7 +241,7 @@ int main(void)
     neoSetTextColour(7, 0);
 
     printf("Missile Command C port\n");
-    printf("phase 3: static scene\n");
+    printf("phase 4: input and fire\n");
     printf("\n");
     neoGetVersion(&major, &minor, &patch);
     printf("Firmware API: %u.%u.%u\n", (unsigned)major, (unsigned)minor,
@@ -253,6 +253,8 @@ int main(void)
     render_load_bank();
     /* .bsc line 20: mouse.present = havemouse(). */
     g_mousePresent = neoMousePresent();
+    /* .bsc line 30: last.move = time() (Move.Aim pacing). */
+    g_lastMove = neoGetTimer32();
     /* .bsc lines 73-74: blit.enabled = exists("BLIT.ENABLE"). */
     g_blitEnabled = file_exists("BLIT.ENABLE");
 
@@ -398,6 +400,24 @@ int main(void)
 #ifdef MC_PROFILE
         PROF_SPAN(drawCs, t0);
         g_prof.drawCount += 1;
+#endif
+
+#ifdef MC_DEBUG
+        /* Aim/fire readout at a fixed cell; the smoke run asserts the
+         * final value in the after-input decode. */
+        {
+            static uint32_t dbgNext;
+            if (neoGetTimer32() >= dbgNext) {
+                int16_t spx;
+                int16_t spy;
+                dbgNext = neoGetTimer32() + 30;
+                neoSpritePos(0, &spx, &spy);
+                neoSetCursor(0, 28);
+                printf("AIM=%d,%d S=%d,%d E=%u F=%u    ",
+                       (int)g_aim.x, (int)g_aim.y, (int)spx, (int)spy,
+                       (unsigned)NEO_ERR, (unsigned)g_dbgFires);
+            }
+        }
 #endif
 
         input_poll_fire();          /* .bsc line 305 */

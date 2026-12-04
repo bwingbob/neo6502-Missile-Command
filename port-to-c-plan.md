@@ -239,18 +239,34 @@ is kept as a regression tool until the Phase 9 cleanup.
   sentinel makes the first sample count, it does not skip it), and no
   enemies in the C build yet (Phase 5).
 
-## Phase 4 — Input
+## Phase 4 — Input — **DONE**
 
-- Port `Read.Mouse`, `Move.Aim` (clamps 8..312 / 8..185, pause-cap 10),
-  `Poll.Fire` (HID Z + mouse button, `fire.was` debounce, overload guard:
-  reject when `abm.active >= 8`, no ammo spent), `Read.Movement` (held
-  `80/79/82/81`, `aim.speed = 2`).
-- `input.c` polls in the same order/positions as `.bsc` (between update
-  passes) since that ordering is part of the measured behaviour.
-- Acceptance: smoke `-Key left/right/z` scripts move the crosshair and fire;
-  mouse injection is manual (scripted mouse-move is not available — record
-  as such); ESC quits; firing with 8 active ABMs does nothing and doesn't
-  consume ammo.
+- `input.c` ports `Read.Mouse` (absolute aim on any mouse change, clamped,
+  repaint on move), `Move.Aim` (default direct path: `dx*aim.speed*ticks`
+  with the 10 cs pause cap; the 8.8 fractional variant was opt-in Stage 5
+  and was never accepted, so it is not ported), `Poll.Fire` (fire edge +
+  buffered z/Z counting, max 3 per poll, ESC via the queue), and
+  `Read.Movement` (held HID keys, later key of an axis wins). `Fire.ABM`
+  is a counted stub (overload guard and launch land with Phase 5).
+- Poll positions match `.bsc` exactly: mouse re-reads between update
+  passes, full fire poll after the tick batch and after draw.
+- Boot: `last.move = time()` init added (`.bsc` line 30).
+- **Verified** with the `MC_DEBUG` aim/sprite/fire readout at a fixed cell:
+  - Held-key pacing is exact: holding right 1.2 s moved x by 240 px
+    (2 px/cs x elapsed cs), then the down hold clamped y at 185 —
+    `AIM=248,185 S=248,185 E=0`.
+  - The x-min clamp and the mouse snap were exercised by the idle-mouse
+    first sample: aim snaps to the clamped mouse position `(8,8)` — this
+    matches `.bsc` (`Read.Mouse`'s -1 sentinel makes the first sample
+    count; it does not skip it).
+  - Fire counting: 3 z-taps + 1 injected click produced exactly `F=4`
+    (edge dedupe + buffered queue, no double-fire).
+  - Sprite follows the aim: `S=` readback equals `AIM=` in every run, and
+    pixel probes confirmed the crosshair renders at the new position with
+    the old position cleanly erased (sprites are XOR-drawn; erase = XOR).
+  - Exact mouse coordinates are intentionally not asserted: the emulator
+    samples the real cursor (`HWUpdateMouse`), so injected moves race live
+    cursor events (recorded in the skill pitfalls).
 
 ## Phase 5 — Simulation core (largest phase)
 
