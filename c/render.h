@@ -5,6 +5,7 @@
 
 #include "game.h"
 
-void render_frame(void);
+void render_frame(void);          /* .bsc Draw.Frame               */
+void render_redraw_dynamic(void); /* .bsc Redraw.Dynamic           */
 
 #endif /* RENDER_H */

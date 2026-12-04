@@ -38,6 +38,12 @@ SOURCES=(
     neo6502_api.c
 )
 
+# MC_PROFILE=1 adds the frame-time instrumentation (-DMC_PROFILE).
+CFLAGS_EXTRA=()
+if [[ "${MC_PROFILE:-0}" == "1" ]]; then
+    CFLAGS_EXTRA+=("-DMC_PROFILE")
+fi
+
 find_root() {
     if [[ -n "${NEO_C_ROOT:-}" ]]; then
         printf '%s\n' "$NEO_C_ROOT"
@@ -110,6 +116,7 @@ echo "Using upstream: $ROOTRUNTIME"
     -C "$HERE/neo6502.cfg" \
     -O \
     --cpu 65c02 \
+    "${CFLAGS_EXTRA[@]}" \
     -m "$HERE/$APP.map" \
     -o "$HERE/$APP.nee" \
     "${SRC[@]}" \

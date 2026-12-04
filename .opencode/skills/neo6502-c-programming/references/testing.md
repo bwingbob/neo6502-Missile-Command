@@ -86,6 +86,7 @@ Options:
 |--------|---------|
 | `-Expect 'a','b'` | Strings that must appear in the decoded console. |
 | `-Key space` | Inject a key after the first capture (repeatable). Arrows and navigation keys are sent with the Windows extended-key bit so SDL sees them. |
+| `-Keys` | Launch the emulator with the `keys` loader argument. Without it a bare ESC exits the emulator; with it ESC reaches the program (Ctrl+ESC exits). Required for any run that injects ESC. |
 | `-MouseMove '480,360'` | Post `WM_MOUSEMOVE` at client coordinates (repeatable); the emulator scales these to firmware mouse coords. |
 | `-MouseClick` | Left-button press/release at the last moved position. |
 | `-PostKey space` | Keys pressed after the mouse steps. Injection order is `-Key` → `-MouseMove` → `-MouseClick` → `-PostKey`; interleave by running the script more than once. |

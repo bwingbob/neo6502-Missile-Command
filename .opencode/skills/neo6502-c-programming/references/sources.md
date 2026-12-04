@@ -155,7 +155,10 @@ exercised at runtime here:
 - blit image (function 4; simple and complex copies were verified)
 - graphics function 37 frame count
 - controller count and per-index read (functions 2 and 3)
-- system timer reads (groups 1 function 1 wrappers)
+
+The system timer (group 1 function 1) was verified later by the missile
+command port's Phase 2 profile run: 89 timer-paced frames between boots
+proved `neoGetTimer32` advances correctly.
 
 Do not treat "compiles" as "verified". See `references/testing.md` for how to
 test each one.

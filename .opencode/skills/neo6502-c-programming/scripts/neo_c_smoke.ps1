@@ -31,6 +31,7 @@ param(
     [string[]]$PostKey = @(),
 
     [string]$Emulator = $env:NEO_SMOKE_EMULATOR,
+    [switch]$Keys,
     [string]$Decoder,
     [string]$Font,
     [string]$Storage,
@@ -193,6 +194,9 @@ function Send-MouseClick {
 
 $emuArgs = @()
 if ($Storage) { $emuArgs += "path:$Storage" }
+# Without the `keys` loader argument the emulator treats a bare ESC as
+# "exit the emulator"; with it, ESC reaches the program (Ctrl+ESC exits).
+if ($Keys) { $emuArgs += 'keys' }
 $emuArgs += $programName
 
 $process = $null

@@ -186,19 +186,24 @@ the extended-key bit on `WM_KEYDOWN`; (3) mouse injection needed
 `-MouseMove`/`-MouseClick`/`-PostKey` support in the smoke script. The harness
 is kept as a regression tool until the Phase 9 cleanup.
 
-## Phase 2 — Skeleton and the simulation clock
+## Phase 2 — Skeleton and the simulation clock — **DONE**
 
-- `main.c`: title placeholder, firmware version/screen-size banner, then the
-  main loop **ported literally** from lines 210–321: free-running
-  `Poll.Fire()`-stub + ESC check until `now - last >= 4` (100 Hz
-  `neoGetTimer32()`, unsigned wrap-safe subtraction), `steps` clamp 1..4,
-  `sim.last += steps*4`, resync if `> 40` behind. Per-slot `lastTick`
-  catch-up fields carried over.
-- Compile-time instrumentation: `#ifdef MC_PROFILE` frame-time accumulation
-  (start/end `neoGetTimer32()` around update+draw, flushed as a console line
-  every 500 cs) — replaces the BASIC profiler for the Phase 9 comparison.
-- Acceptance: build exit 0; smoke shows banner; ESC returns to NeoBASIC;
-  map shows `STARTUP` at `$0800`, `__STACKSIZE__` `$0400`.
+- Main loop ported from `.bsc` lines 210-321 into `c/main.c`: free-running
+  poll (ESC via the ASCII queue, `.bsc` `inkey$()`/`chr$(27)`) until
+  `now - sim.last >= 4`, tick batching clamped 1..4, unsigned-safe resync
+  when more than 40 cs behind, parity/turn/turn5 rotation, update passes
+  with `sim.end` deadlines, deferred-redraw flag, wave-end stub, draw stub.
+  `exp.round.set` is kept distinct from `sim.turn5` as in `.bsc`.
+- `MC_PROFILE` build (`MC_PROFILE=1` env adds `-DMC_PROFILE`, VS Code task
+  `C: build (MC_PROFILE)`) reproduces `.bsc` `Flush.Profile`: per-pass and
+  frame timing at 100 Hz, flushed to `storage/PROFILE.DAT` every 500 cs and
+  at exit.
+- Verified: smoke asserts the banner and `Console: 53x30`; ESC returns to
+  NeoBASIC (`-Keys` required — without the emulator's `keys` loader argument
+  a bare ESC exits the emulator; recorded in the skill); `MC_PROFILE` run
+  wrote `FRAME.COUNT 89` (~89 timer-paced frames before ESC), proving
+  `neoGetTimer32`, the 4 cs tick, batching, and both flush paths.
+- Map: `STARTUP` at `$0800`, `__STACKSIZE__` `$0400`.
 
 ## Phase 3 — Static scene
 

@@ -36,10 +36,20 @@
                       "file": 1, "line": 2, "severity": 3, "message": 4 }] }
     },
     {
+      "label": "C: build (MC_PROFILE)",
+      "detail": "Adds -DMC_PROFILE: frame/pass timings flushed to storage/PROFILE.DAT.",
+      "type": "shell",
+      "command": "$env:MC_PROFILE='1'; .\\build.ps1",
+      "options": { "cwd": "${workspaceFolder}/c" },
+      "problemMatcher": { "owner": "cc65", "fileLocation": ["relative", "${workspaceFolder}/c"],
+        "pattern": [{ "regexp": "^(.*)\\((\\d+)\\):\\s*(Error|Warning):\\s*(.*)$",
+                      "file": 1, "line": 2, "severity": 3, "message": 4 }] }
+    },
+    {
       "label": "C: run emulator",
       "detail": "Starts mc.neo in a fresh emulator; close the window when done.",
       "type": "shell",
-      "command": "& 'T:\\bobwi\\Projects\\neo6502\\neo.exe' 'c\\mc.neo'",
+      "command": "& 'T:\\bobwi\\Projects\\neo6502\\neo.exe' 'c\\mc.neo' 'keys'",
       "problemMatcher": []
     },
     {
@@ -59,7 +69,7 @@
       "label": "BASIC: run",
       "detail": "Side-by-side behavioural reference (source of truth).",
       "type": "shell",
-      "command": "& 'T:\\bobwi\\Projects\\neo6502\\neo.exe' 'missile_command.bas@page exec'",
+      "command": "& 'T:\\bobwi\\Projects\\neo6502\\neo.exe' 'missile_command.bas@page exec' 'keys'",
       "problemMatcher": []
     }
   ]

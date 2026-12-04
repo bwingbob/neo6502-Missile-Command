@@ -301,6 +301,15 @@ for parameter order, result bytes, and edge cases. The starter's
 
 ## Emulator traps
 
+### ESC exits the emulator unless launched with `keys`
+
+By default the emulator treats a bare ESC keydown as "exit the emulator"
+(`sys_processor.cpp`/`gfx.cpp`: ESC exits when the debugger keys are
+disabled; with the `keys` loader argument ESC reaches the program and only
+Ctrl+ESC exits). Games that quit on ESC — this includes
+`missile_command.bsc` and its C port — must be launched with `keys`, e.g.
+`neo mc.neo keys`. The smoke script's `-Keys` switch adds it.
+
 ### Window not found
 
 The Windows script searches `$env:NEO_SMOKE_EMULATOR`, then

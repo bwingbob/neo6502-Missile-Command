@@ -2,4 +2,5 @@
 
 #include "render.h"
 
-void render_frame(void) { }
+void render_frame(void)          { }
+void render_redraw_dynamic(void) { }

@@ -54,4 +54,9 @@ extern Enemy      g_enemies[MAX_ENEMIES];
 extern Abm        g_abms[ABM_SLOTS];
 extern Explosion  g_explosions[EXP_SLOTS];
 
+/* Update passes (Phase 5 fills these; .bsc Update.Explosions/ABMs/Enemies). */
+void entities_update_explosions(void);
+void entities_update_abms(void);
+void entities_update_enemies(void);
+
 #endif /* ENTITIES_H */

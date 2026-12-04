@@ -66,7 +66,33 @@
 /* ------------------------------------------------------------------ */
 
 /* Define MC_PROFILE to build the frame-time instrumentation used by the
- * Phase 9 comparison against the BASIC baselines in optimize-plan.md. */
+ * Phase 9 comparison against the BASIC baselines in optimize-plan.md.
+ * build.sh / build.ps1 add -DMC_PROFILE when env MC_PROFILE=1.  Timing
+ * granularity is the 100 Hz firmware timer (1 cs), matching the .bsc
+ * profiler; finer resolution may be needed for the C frame budget. */
 /* #define MC_PROFILE 1 */
+
+/* ------------------------------------------------------------------ */
+/* Shared game state (defined in main.c; mirrors .bsc globals)          */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    uint32_t last;      /* .bsc sim.last: time the next tick is due   */
+    uint32_t clock;     /* .bsc sim.clock: simulation tick counter    */
+    uint8_t  parity;    /* .bsc sim.parity: toggles each frame        */
+    uint8_t  turn;      /* .bsc sim.turn: 0..3 enemy rotation         */
+    uint8_t  turn5;     /* .bsc sim.turn5: 0..4 five-parity rotation  */
+    uint8_t  steps;     /* .bsc sim.steps: ticks batched this frame   */
+    uint32_t end;       /* .bsc sim.end: update-pass deadline (cs)    */
+} Sim;
+
+extern Sim      g_sim;
+extern uint8_t  g_quit;            /* .bsc quit.game                     */
+extern uint8_t  g_gameOver;        /* .bsc game.over                     */
+extern uint8_t  g_mousePresent;    /* .bsc mouse.present                 */
+extern uint8_t  g_redrawDefer;     /* .bsc redraw.defer                  */
+extern uint8_t  g_redrawPending;   /* .bsc redraw.pending                */
+extern uint8_t  g_expRoundEnabled; /* .bsc exp.round.enabled (opt-in)    */
+extern uint8_t  g_expRoundSet;     /* .bsc exp.round.set (opt-in)        */
 
 #endif /* GAME_H */

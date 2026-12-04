@@ -50,6 +50,9 @@ if (-not $cl65) {
         $wslExec = (wsl wslpath -a ($env:NEO_EXECZIP -replace '\\', '/')).Trim()
         $envPrefix += "NEO_EXECZIP='$wslExec' "
     }
+    if ($env:MC_PROFILE) {
+        $envPrefix += "MC_PROFILE='$($env:MC_PROFILE)' "
+    }
     $wslCmd = "cd '$wslHere' && ${envPrefix}./build.sh"
     if ($NoPackage) { $wslCmd += ' --no-package' }
     wsl bash -lc $wslCmd
@@ -62,11 +65,14 @@ if (-not $neoRoot) {
 }
 
 Write-Host "Using upstream: $neoRoot"
+$extraArgs = @()
+if ($env:MC_PROFILE -eq '1') { $extraArgs += '-DMC_PROFILE' }
 & $cl65.Source `
     --lib-path (Join-Path $neoRoot 'Neo6502_nonelib') `
     --lib-path (Join-Path $neoRoot 'Neo6502_libs') `
     -I (Join-Path $neoRoot 'Neo6502inc') `
     --static-locals -t none -C (Join-Path $here 'neo6502.cfg') -O --cpu 65c02 `
+    $extraArgs `
     -m (Join-Path $here 'mc.map') `
     -o (Join-Path $here 'mc.nee') `
     ($sources | ForEach-Object { Join-Path $here $_ }) `
