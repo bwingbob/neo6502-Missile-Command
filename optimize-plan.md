@@ -5,6 +5,20 @@
 Improve [missile_command.bsc](missile_command.bsc) using the original
 Missile Command algorithms and Neo6502-specific profiling evidence.
 
+## Mouse polling experiment
+
+An 80-frame, event-heavy emulator workload compared the cursor polling change
+with the preceding source. It forced one simulation tick per frame, removed
+update budgets, replenished enemies, launched ABMs, enabled the blitter, and
+recorded timings while forcing mouse presence. Mean maximum polling gap per
+frame fell from 52.2 cs to 9.88 cs; mean frame time increased from 56.3 cs
+to 66.56 cs. Each run recorded 69 redraws and 113 enemy hits.
+
+This synthetic, instrumented workload did not move the mouse and is not
+representative of normal play or hardware. It measures polling opportunities,
+not physical input-to-display latency. Interactive testing is still needed
+to assess the benefit and the cost of the extra polling.
+
 This plan prioritizes:
 
 1. Lower CPU cost.
@@ -230,9 +244,14 @@ not address the frame-time spikes from clearing and redrawing dynamic objects.
 
 ### ABM collision broad-phase
 
-The ABM update now rejects targets and enemy candidates outside the
+Historical result: ABMs now pass through enemies and explode at their
+launch-time target, so the in-flight enemy collision scan below was removed.
+The ABM nominal speed is now 12 pixels per 4 cs tick. Explosion/enemy
+collision remains in place.
+
+The ABM update then rejected targets and enemy candidates outside the
 flight segment's Y range, expanded by seven pixels, before doing the segment
-projection. The existing target and enemy distance tests remain unchanged.
+projection. The existing target and enemy distance tests were unchanged.
 An isolated emulator harness exercising the actual update procedure passed
 28 target/enemy boundary, stationary, and signed-motion cases.
 
@@ -316,7 +335,56 @@ band; it would need the existing repaint to restore trails, blasts and ammo
 dots. Neither prototype tests overlapping objects, gameplay, cache refresh
 after city/base changes, or graphics-RAM ownership with loaded sprites.
 The speedup is a microbenchmark result, not a measured frame-time improvement
-or hardware result. No blitter change has been made to the game.
+or hardware result. The game had not yet been changed for that test.
+
+### Opt-in blitter implementation
+
+`storage/BLIT.ENABLE` enables a full-strip cache in graphics RAM at
+`$90:4000`; without it, the original BASIC restore remains active. The game
+checks the loaded graphics header before reserving the 16,000-byte strip.
+The cache is captured after the clean playfield is drawn, and the city/base
+regions are refreshed after they are repainted. Blitter failures are reported
+instead of being silently ignored.
+
+A full-strip restore could erase older rings belonging to another explosion.
+When an active explosion is near the scenery strip, restoration instead uses
+the BASIC path. Focused emulator checks covered both paths, old explosion
+rings, live trails, city destruction/rebuilding, and base damage/repair.
+
+An event-heavy comparison used the same 80-frame profiler as above, with
+comment-only lines removed from both instrumented builds to fit memory:
+
+| Metric | BASIC restore | Opt-in blitter |
+|---|---:|---:|
+| Mean frame time | 54.50 cs | 53.25 cs |
+| Median frame time | 61 cs | 59 cs |
+| 95th percentile frame time | 70 cs | 66 cs |
+| Maximum frame time | 75 cs | 69 cs |
+
+Both runs recorded the same 31 ABM clears, 149 enemy clears/hits, 164
+explosion clears, 39 launches, and 65 dynamic redraws. This is one synthetic,
+instrumented run per configuration, not evidence of a comparable improvement
+in normal play or on hardware. Interactive gameplay testing is still needed.
+
+### Pixelated explosions
+
+The ring renderer was replaced with solid, stepped pink blasts that grow and
+shrink. Shrinking clears the previous frame and requests a dynamic redraw so
+overlapping explosions, trails and scenery are restored.
+
+The event-heavy emulator workload above was rerun after the faster ABMs and
+removal of in-flight ABM collision checks. With the blitter enabled, two ring
+baseline runs averaged 46.36 and 46.30 cs per frame; the final pixelated
+renderer averaged 51.55 cs per frame. The 95th percentile was 58 cs for both
+ring runs and 64 cs for the pixelated renderer. All three runs recorded 69
+dynamic redraws, 55 ABM clears, 113 enemy clears/hits, 158 explosion clears,
+and 62 launches. This synthetic, instrumented workload is not a measurement
+of normal gameplay or physical hardware.
+
+Focused emulator tests covered all screen corners, shrinking and expiry over
+live trails and overlapping blasts, low scenery, deferred redraws, and both
+blitter and round-robin modes. Interactive visual and smoothness testing is
+still needed.
 
 ## Findings From the Arcade Disassembly
 

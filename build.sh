@@ -13,26 +13,39 @@ case "$UNAME_S" in
     *) EMULATOR=neo ;;
 esac
 
+wsl_windows=false
+if [ -n "${WSL_INTEROP:-}" ] && command -v wslpath >/dev/null 2>&1; then
+    windows_project=$(wslpath -w "$SCRIPT_DIR" 2>/dev/null || true)
+    case "$windows_project" in
+        [A-Za-z]:\\*) wsl_windows=true ;;
+    esac
+fi
+
 # Allow the Neo6502 tool directory and Python interpreter to be overridden:
 #   NEO6502_DIR=/path/to/neo6502 PYTHON=python3 ./build.sh
 find_neotools() {
     if [ -n "${NEO6502_DIR:-}" ]; then
-        printf '%s\n' "$NEO6502_DIR"
-        return 0
+        candidates=("$NEO6502_DIR")
+    else
+        candidates=(
+            "${HOME:-}/Documents/neo6502"
+            "$SCRIPT_DIR/../neo6502"
+            "${HOME:-}/Documents/Projects/neo6502"
+            "${HOME:-}/neo6502"
+        )
     fi
 
-    # Prefer the original desktop install, then a checkout alongside this
-    # project.  The native emulator name is required so a Windows-only copy
-    # cannot shadow a working Linux install.
-    for dir in \
-        "${HOME:-}/Documents/neo6502" \
-        "$SCRIPT_DIR/../neo6502" \
-        "${HOME:-}/Documents/Projects/neo6502" \
-        "${HOME:-}/neo6502"
-    do
+    for dir in "${candidates[@]}"; do
         if [ -f "$dir/makebasic.zip" ] && [ -f "$dir/$EMULATOR" ]; then
             if [ "$EMULATOR" = "neo" ] && [ ! -x "$dir/neo" ]; then
                 continue
+            fi
+            if [ "$wsl_windows" = true ] && [ "$EMULATOR" = "neo.exe" ]; then
+                windows_emulator=$(wslpath -w "$dir/neo.exe" 2>/dev/null || true)
+                case "$windows_emulator" in
+                    [A-Za-z]:\\*) ;;
+                    *) continue ;;
+                esac
             fi
             printf '%s\n' "$dir"
             return 0
@@ -42,9 +55,19 @@ find_neotools() {
     return 1
 }
 
-if ! BINDIR=$(find_neotools); then
+if [ "$wsl_windows" = true ]; then
+    EMULATOR=neo.exe
+    if ! BINDIR=$(find_neotools); then
+        EMULATOR=neo
+        BINDIR=$(find_neotools) || BINDIR=
+    fi
+else
+    BINDIR=$(find_neotools) || BINDIR=
+fi
+
+if [ -z "$BINDIR" ]; then
     echo "error: cannot find a usable Neo6502 tool directory." >&2
-    echo "Expected makebasic.zip and $EMULATOR in one of:" >&2
+    echo "Expected makebasic.zip and a compatible emulator in one of:" >&2
     echo "  \$NEO6502_DIR" >&2
     echo "  ~/Documents/neo6502" >&2
     echo "  $SCRIPT_DIR/../neo6502" >&2
@@ -140,7 +163,14 @@ fi
 cp gfx_src/graphics.gfx graphics.gfx
 cp gfx_src/graphics.gfx storage/graphics.gfx
 
-"$PYTHON" "$BINDIR/makebasic.zip" missile_command.bsc -omissile_command.bas
+token_source=$(mktemp "$SCRIPT_DIR/.missile-command.XXXXXXXX.bsc")
+trap 'rm -f "$token_source"' EXIT
+"$PYTHON" "$SCRIPT_DIR/.opencode/skills/neobasic-programming/scripts/strip_basic_comments.py" \
+    missile_command.bsc > "$token_source"
+rm -f missile_command.bas
+"$PYTHON" "$BINDIR/makebasic.zip" "$token_source" -omissile_command.bas
+rm -f "$token_source"
+trap - EXIT
 
 if [ ! -s missile_command.bas ]; then
     echo "error: tokenising did not produce missile_command.bas." >&2

@@ -45,7 +45,7 @@ sim.parity = 0
 sim.turn = 0
 sim.turn5 = 0
 sim.end = 0
-abm.speed = 6
+abm.speed = 12
 abm.vscale = abm.speed*256
 abm.slots = 8
 abm.active = 0
@@ -69,6 +69,21 @@ exp.new = -1
 exp.serial = 0
 redraw.defer = false
 redraw.pending = false
+
+' Opt in to cached scenery restoration with storage/BLIT.ENABLE.
+blit.enabled = exists("BLIT.ENABLE")
+blit.valid = false
+if blit.enabled
+    blit.area = alloc(24)
+    blit.src = blit.area
+    blit.dst = blit.area+12
+    call Blit.Simple($90,0,0,blit.area,4)
+    blit.gfx.end = 256+(peek(blit.area+1)+peek(blit.area+2))*128+peek(blit.area+3)*512
+    if peek(blit.area) <> 1 | blit.gfx.end > $4000
+        print "BLITTER: GRAPHICS MEMORY IN USE"
+        end
+    endif
+endif
 
 ' Opt-in emulator/profile instrumentation.  Creating storage/PROFILE.ENABLE
 ' enables measurement without changing the normal execution path.
@@ -133,6 +148,8 @@ wave.to.spawn = 0
 smart.to.spawn = 0
 wave.spawned = 0
 wave.resolved = 0
+wave.split.spawned = 0
+wave.mirv.split = false
 next.spawn = 0
 
 if exists("HIGS")
@@ -251,6 +268,7 @@ do
         profile.exp.cs = profile.exp.cs + time()-profile.t
         profile.exp.count = profile.exp.count + 1
     endif
+    if mouse.present then call Read.Mouse()
     sim.end = time() + 3
     if profile.enabled then profile.t = time()
     call Update.ABMs()
@@ -258,6 +276,7 @@ do
         profile.abm.cs = profile.abm.cs + time()-profile.t
         profile.abm.count = profile.abm.count + 1
     endif
+    if mouse.present then call Read.Mouse()
     sim.end = time() + 3
     if profile.enabled then profile.t = time()
     call Update.Enemies()
@@ -265,6 +284,7 @@ do
         profile.enemy.cs = profile.enemy.cs + time()-profile.t
         profile.enemy.count = profile.enemy.count + 1
     endif
+    if mouse.present then call Read.Mouse()
     redraw.defer = false
     if redraw.pending
         redraw.pending = false
@@ -627,7 +647,7 @@ proc Clear.ABM.Trail(n)
     x2 = x2+1
     if x2 > 319 then x2 = 319
     y1 = y1-1
-    if y1 < 0 then y1 = 0
+    if y1 < 20 then y1 = 20
     y2 = y2+1
     if y2 > 239 then y2 = 239
     rect x1,y1 ink 0 solid to x2,y2
@@ -801,6 +821,8 @@ proc Start.Wave()
     endif
     wave.spawned = 0
     wave.resolved = 0
+    wave.split.spawned = 0
+    wave.mirv.split = false
     next.spawn = time() + 50
 
     call Show.Wave.Intro()
@@ -808,11 +830,16 @@ proc Start.Wave()
 endproc
 
 proc Begin.Playfield()
+    blit.valid = false
     cls
     ink 7,0
     call Draw.Background()
     call Refresh.Cities()
     call Draw.Base(false)
+    if blit.enabled
+        call Blit.Simple($80,60800,$90,$4000,16000)
+        blit.valid = true
+    endif
     sprite 0 image $80 anchor 5 to aim.x,aim.y
     aim.drawn.x = aim.x
     aim.drawn.y = aim.y
@@ -849,6 +876,7 @@ proc Read.Mouse()
             if aim.x > 312 then aim.x = 312
             if aim.y < 8 then aim.y = 8
             if aim.y > 185 then aim.y = 185
+            call Draw.Aim()
         endif
     endif
 endproc
@@ -951,8 +979,7 @@ proc Fire.ABM()
         endif
     endif
 
-    if ammo.base > 0
-        if abm.fire.allowed
+    if (ammo.base > 0) & abm.fire.allowed
         found = false
         for i = 0 to abm.slots-1
             if found = false
@@ -1064,6 +1091,54 @@ proc Spawn.Enemy()
             next.spawn = time() + 20
         endif
     endif
+endproc
+
+proc Split.Enemy(n)
+    local i,count,t,tx,dx,dy,d,speed
+
+    count = 0
+    speed = int((0.9 + wave*0.12)*256)
+    if speed > 819 then speed = 819
+    for i = 0 to 7
+        if (enemy.alive(i) = false) & (count < 3)
+            t = (enemy.target(n)+1+count*2)%7
+            if t < 6
+                if city.alive(t) = false then t = 6
+            endif
+            if t < 6
+                tx = city.x(t)
+            else
+                tx = 160
+            endif
+            enemy.x(i) = enemy.x(n)
+            enemy.y(i) = enemy.y(n)
+            enemy.sx(i) = enemy.x(i)
+            enemy.sy(i) = enemy.y(i)
+            enemy.vn(i) = 0
+            call Add.Enemy.Vertex(i)
+            enemy.kind(i) = 0
+            enemy.target(i) = t
+            dx = tx-enemy.x(i)
+            dy = ground.y-enemy.y(i)
+            d = sqr(dx*dx+dy*dy)
+            if d < 1 then d = 1
+            enemy.vx(i) = int(dx/d*speed)
+            enemy.vy(i) = int(dy/d*speed)
+            enemy.rx(i) = 0
+            enemy.ry(i) = 0
+            enemy.drawnx(i) = enemy.x(i)
+            enemy.drawny(i) = enemy.y(i)
+            enemy.drawnimg(i) = $84
+            enemy.last(i) = sim.clock
+            enemy.dodge.dir(i) = 0
+            enemy.zone(i) = enemy.x(i)\40
+            enemy.alive(i) = true
+            call Add.Enemy(i)
+            wave.split.spawned = wave.split.spawned + 1
+            count = count + 1
+        endif
+    next
+    if count > 0 then wave.mirv.split = true
 endproc
 
 proc Enemy.Collision.Kernel(n)
@@ -1266,11 +1341,25 @@ proc Update.Enemies()
                     c = 1
                     if enemy.kind(i) = 1 then c = 6
                     if enemy.kind(i) = 2 then c = 5
-                    line enemy.drawnx(i),enemy.drawny(i) ink c to ix,iy
+                    if (enemy.drawny(i) >= 20) & (iy >= 20)
+                        line enemy.drawnx(i),enemy.drawny(i) ink c to ix,iy
+                    else
+                        if (enemy.drawny(i) >= 20) | (iy >= 20)
+                            call Draw.Trail.Segment(enemy.drawnx(i),enemy.drawny(i),ix,iy,c)
+                        endif
+                    endif
                     enemy.drawnx(i) = ix
                     enemy.drawny(i) = iy
                 endif
+                if benchmark.enabled = false
+                    if (wave >= 2) & (wave.mirv.split = false) & (enemy.kind(i) = 0)
+                        if (iy >= 100) & (iy < 160) & (enemy.n <= 6)
+                            call Split.Enemy(i)
+                        endif
+                    endif
+                endif
             endif
+            if mouse.present then call Read.Mouse()
         endif
         k = k + 1
     loop
@@ -1349,9 +1438,9 @@ endproc
 ' ABMs and explosions
 ' ---------------------------------------------------------------------------
 proc Update.ABMs()
-    local k,n,i,steps,ox,oy,nx,ny,z,zend,p,e,ix,iy
+    local k,n,i,steps,ox,oy,nx,ny,ix,iy
     local vx,vy,wx,wy,len2,dot,t4,cx,cy,dx,dy,hit
-    local ymin,ymax,ey
+    local ymin,ymax
 
     if abm.active > 0
     k = 0
@@ -1378,20 +1467,21 @@ proc Update.ABMs()
             abm.ry(i) = abm.ry(i) - (abm.ry(i)\256)*256
             nx = abm.x(i)
             ny = abm.y(i)
-            ' Seven pixels covers both the enemy and target hit radii.
-            ymin = oy-7
-            ymax = ny+7
+            ' Allow for fixed-point rounding near the target.
+            ymin = oy-6
+            ymax = ny+6
             if ny < oy
-                ymin = ny-7
-                ymax = oy+7
+                ymin = ny-6
+                ymax = oy+6
             endif
 
-            ' Inline segment/target test.  A procedure call here was far too
-            ' expensive on the 6502; t4 is the segment fraction scaled by 64.
+            ' The fixed-path shortcut falls back to the segment test on
+            ' overshoot.  t4 is the segment fraction scaled by 64.
             hit = false
+            vx = nx-ox
+            vy = ny-oy
+            len2 = vx*vx+vy*vy
             if abm.fixed.enabled
-                vx = nx-ox
-                vy = ny-oy
                 wx = false
                 wy = false
                 if vx < 0
@@ -1409,15 +1499,10 @@ proc Update.ABMs()
                     dy = ny-abm.ty(i)
                     if dx*dx+dy*dy <= 36
                         hit = true
-                        cx = abm.tx(i)
-                        cy = abm.ty(i)
                     endif
                 endif
-                len2 = vx*vx+vy*vy
-            else
-                vx = nx-ox
-                vy = ny-oy
-                len2 = vx*vx+vy*vy
+            endif
+            if hit = false
                 dy = abm.ty(i)
                 if (dy >= ymin) & (dy <= ymax)
                     wx = abm.tx(i)-ox
@@ -1426,8 +1511,6 @@ proc Update.ABMs()
                         dx = wx
                         dy = wy
                         if dx*dx+dy*dy <= 36 then hit = true
-                        cx = ox
-                        cy = oy
                     else
                         dot = wx*vx+wy*vy
                         t4 = 0
@@ -1447,7 +1530,7 @@ proc Update.ABMs()
                 endif
             endif
             if hit
-                call Create.Explosion(cx,cy)
+                call Create.Explosion(abm.tx(i),abm.ty(i))
                 if exp.new >= 0
                     exp.hast(exp.new) = true
                     exp.tx(exp.new) = nx
@@ -1460,82 +1543,21 @@ proc Update.ABMs()
             endif
 
             if abm.alive(i)
-                if enemy.n > 0
-                    ' Walk only the buckets near the flight segment.  EXIT is
-                    ' a single-line IF because the firmware requires a DO
-                    ' frame on top of the structure stack.
-                    z = nx\40
-                    if z < 0 then z = 0
-                    if z > 7 then z = 7
-                    zend = z+1
-                    if zend > 7 then zend = 7
-                    z = z-1
-                    if z < 0 then z = 0
-                    do
-                        if z > zend then exit
-                        if abm.alive(i) = false then exit
-                        if zone.count(z) > 0
-                            p = 0
-                            do
-                                if p >= zone.count(z) then exit
-                                if abm.alive(i) = false then exit
-                                e = zone.item(z*8+p)
-
-                                hit = false
-                                ey = enemy.y(e)
-                                if (ey >= ymin) & (ey <= ymax)
-                                    wx = enemy.x(e)-ox
-                                    wy = ey-oy
-                                    if len2 = 0
-                                        dx = wx
-                                        dy = wy
-                                        if dx*dx+dy*dy <= 49 then hit = true
-                                    else
-                                        dot = wx*vx+wy*vy
-                                        t4 = 0
-                                        if dot > 0
-                                            if dot > len2
-                                                t4 = 64
-                                            else
-                                                t4 = dot*64\len2
-                                            endif
-                                        endif
-                                        cx = ox + vx*t4\64
-                                        cy = oy + vy*t4\64
-                                        dx = enemy.x(e)-cx
-                                        dy = ey-cy
-                                        if dx*dx+dy*dy <= 49 then hit = true
-                                    endif
-                                endif
-                                if hit
-                                    call Destroy.Enemy(e)
-                                    if exp.new >= 0
-                                        exp.hast(exp.new) = true
-                                        exp.tx(exp.new) = nx
-                                        exp.ty(exp.new) = ny
-                                    endif
-                                    abm.alive(i) = false
-                                    abm.active = abm.active - 1
-                                    call Clear.ABM.Trail(i)
-                                    call Park.ABM(i)
-                                endif
-                                p = p + 1
-                            loop
-                        endif
-                        z = z + 1
-                    loop
-                endif
-            endif
-
-            if abm.alive(i)
                 ix = nx
                 iy = ny
                 if ix <> abm.drawnx(i) | iy <> abm.drawny(i)
-                    line abm.drawnx(i),abm.drawny(i) ink 3 to ix,iy
+                    if (abm.drawny(i) >= 20) & (iy >= 20)
+                        line abm.drawnx(i),abm.drawny(i) ink 3 to ix,iy
+                    else
+                        if (abm.drawny(i) >= 20) | (iy >= 20)
+                            call Draw.Trail.Segment(abm.drawnx(i),abm.drawny(i),ix,iy,3)
+                        endif
+                    endif
                     abm.drawnx(i) = ix
                     abm.drawny(i) = iy
                 endif
             endif
+            if mouse.present then call Read.Mouse()
         endif
         k = k + 1
     loop
@@ -1586,20 +1608,43 @@ proc Create.Explosion(x,y)
 endproc
 
 proc Draw.Explosion(n)
-    local r,c
-    r = exp.radius(n)
-    if r < 4 then r = 4
-    c = 3
-    if r > 8 then c = 11
-    if r > 12 then c = 1
-    if r > 16 then c = 9
-    ellipse exp.x(n)-r,exp.y(n)-r ink c frame to exp.x(n)+r,exp.y(n)+r
-    exp.drawn(n) = r\4
+    local stage,r,h,w,x,y,x1,y1,x2,y2
+    stage = exp.radius(n)\4
+    if stage < 1 then stage = 1
+    r = stage*4
+    h = r\2
+    w = r*3\4
+    x = exp.x(n)
+    y = exp.y(n)
+    if (y-r < 20) & (y+r >= 0) & (x-r <= 319) & (x+r >= 0)
+        status.dirty = true
+    endif
+    x1 = x-r
+    x2 = x+r
+    y1 = y-h
+    y2 = y+h
+    if x1 < 0 then x1 = 0
+    if y1 < 0 then y1 = 0
+    if x2 > 319 then x2 = 319
+    if y2 > 239 then y2 = 239
+    if (x1 <= x2) & (y1 <= y2)
+        rect x1,y1 ink 14 solid to x2,y2
+    endif
+    x1 = x-w
+    x2 = x+w
+    y1 = y-r
+    y2 = y+r
+    if x1 < 0 then x1 = 0
+    if y1 < 0 then y1 = 0
+    if x2 > 319 then x2 = 319
+    if y2 > 239 then y2 = 239
+    if (x1 <= x2) & (y1 <= y2)
+        rect x1,y1 ink 14 solid to x2,y2
+    endif
+    exp.drawn(n) = stage
 endproc
 
-' Restore only the scenery inside a cleared area.  A full redraw would also
-' wipe the trails and blasts still in flight, so the ridge is clipped to the
-' same x band and only overlapping cities/base are repainted.
+' The BASIC fallback clips the ridge and repaints overlapping cities/base.
 proc Ridge.Segment(xa,ya,xb,yb,x1,x2)
     local lo,hi,yla,yhi
     lo = xa
@@ -1622,62 +1667,131 @@ proc Draw.Ridge(x1,x2)
     call Ridge.Segment(280,196,319,200,x1,x2)
 endproc
 
-proc Restore.Scenery.Band(x1,y1,x2,y2)
-    local gx1,gx2,i
+proc Blit.Wait()
+    local busy
+    repeat
+        while peek($ff00):wend
+        poke $ff01,1:poke $ff00,12
+        while peek($ff00):wend
+        if peek($ff02) <> 0
+            print "BLITTER ERROR ";peek($ff02)
+            end
+        endif
+        busy = peek($ff04)
+    until busy = 0
+endproc
 
-    if y2 >= 190
-        gx1 = x1
-        if gx1 < 0 then gx1 = 0
-        gx2 = x2
-        if gx2 > 319 then gx2 = 319
-        if gx1 <= gx2
-            call Draw.Ridge(gx1,gx2)
-            if y2 >= ground.y
-                rect gx1,ground.y ink 4 solid to gx2,239
-                line gx1,ground.y ink 11 to gx2,ground.y
+proc Blit.Simple(sp,sa,dp,da,count)
+    call Blit.Wait()
+    poke $ff04,sp:doke $ff05,sa
+    poke $ff07,dp:doke $ff08,da
+    doke $ff0a,count
+    poke $ff01,2:poke $ff00,12
+    while peek($ff00):wend
+    if peek($ff02) <> 0
+        print "BLITTER ERROR ";peek($ff02)
+        end
+    endif
+    call Blit.Wait()
+endproc
+
+proc Blit.Cache.Patch(x)
+    local i
+    if blit.valid
+        for i = 0 to 23
+            poke blit.area+i,0
+        next
+        doke blit.src,62080+x
+        poke blit.src+2,$80
+        doke blit.src+4,320
+        poke blit.src+9,20
+        doke blit.src+10,17
+        doke blit.dst,$4000+1280+x
+        poke blit.dst+2,$90
+        doke blit.dst+4,320
+        call Blit.Wait()
+        poke $ff04,0
+        doke $ff05,blit.src
+        doke $ff07,blit.dst
+        poke $ff01,3:poke $ff00,12
+        while peek($ff00):wend
+        if peek($ff02) <> 0
+            print "BLITTER ERROR ";peek($ff02)
+            end
+        endif
+        call Blit.Wait()
+    endif
+endproc
+
+proc Restore.Scenery.Band(x1,y1,x2,y2)
+    local gx1,gx2,i,use.blit
+
+    use.blit = blit.valid
+    if use.blit & (y2 >= 190)
+        ' Keep unrelated low explosions intact during a scenery restore.
+        for i = 0 to 9
+            if exp.alive(i)
+                if exp.y(i) >= 170 then use.blit = false
             endif
-            for i = 0 to 5
-                if city.x(i)+8 >= gx1
-                    if city.x(i)-8 <= gx2 then call Draw.City(i)
+        next
+    endif
+    if use.blit
+        if y2 >= 190 then call Blit.Simple($90,$4000,$80,60800,16000)
+    else
+        if y2 >= 190
+            gx1 = x1
+            if gx1 < 0 then gx1 = 0
+            gx2 = x2
+            if gx2 > 319 then gx2 = 319
+            if gx1 <= gx2
+                call Draw.Ridge(gx1,gx2)
+                if y2 >= ground.y
+                    rect gx1,ground.y ink 4 solid to gx2,239
+                    line gx1,ground.y ink 11 to gx2,ground.y
                 endif
-            next
-            if gx2 >= 152
-                if gx1 <= 168 then call Draw.Base(base.damaged)
+                for i = 0 to 5
+                    if city.x(i)+8 >= gx1
+                        if city.x(i)-8 <= gx2 then call Draw.City(i)
+                    endif
+                next
+                if gx2 >= 152
+                    if gx1 <= 168 then call Draw.Base(base.damaged)
+                endif
             endif
         endif
     endif
 endproc
 
-' LINE ignores a segment when either endpoint is off-screen; it does not clip.
-' Enemy trails start at y=-6, so clip the top edge before drawing or erasing.
+' Keep missile trails below the status strip, including off-screen launches.
 proc Draw.Trail.Segment(xa,ya,xb,yb,c)
     local ok,dx,dy,t
 
     ok = true
-    if ya < 0
-        if yb < 0
+    if ya < 20
+        if yb < 20
             ok = false
         else
             dx = xb-xa
             dy = yb-ya
-            t = 0-ya
+            t = 20-ya
             xa = xa + dx*t\dy
-            ya = 0
+            ya = 20
         endif
     endif
-    if yb < 0
-        if ya < 0
+    if yb < 20
+        if ya < 20
             ok = false
         else
             dx = xb-xa
             dy = yb-ya
-            t = 0-ya
+            t = 20-ya
             xb = xa + dx*t\dy
-            yb = 0
+            yb = 20
         endif
     endif
     if ok
         line xa,ya ink c to xb,yb
+        if ya = 20 then plot ink c to xa,ya
     endif
 endproc
 
@@ -1715,15 +1829,23 @@ proc Redraw.Dynamic()
     local i
 
     for i = 0 to abm.slots-1
-        if abm.alive(i) then line 160,196 ink 3 to abm.x(i),abm.y(i)
+        if abm.alive(i)
+            call Draw.Trail.Segment(160,196,abm.x(i),abm.y(i),3)
+            if mouse.present then call Read.Mouse()
+        endif
     next
     for i = 0 to 7
-        call Draw.Enemy.Trail(i)
+        if enemy.alive(i)
+            call Draw.Enemy.Trail(i)
+            if mouse.present then call Read.Mouse()
+        endif
     next
     for i = 0 to 9
-        if exp.alive(i) then call Draw.Explosion(i)
+        if exp.alive(i)
+            call Draw.Explosion(i)
+            if mouse.present then call Read.Mouse()
+        endif
     next
-    status.dirty = true
     ammo.drawn = -1
 endproc
 
@@ -1785,12 +1907,14 @@ proc Clear.Enemy.Trail(n)
     x2 = x2+1
     if x2 > 319 then x2 = 319
     y1 = y1-1
-    if y1 < 0 then y1 = 0
+    if y1 < 20 then y1 = 20
     y2 = y2+1
     if y2 > 239 then y2 = 239
-    rect x1,y1 ink 0 solid to x2,y2
-    call Restore.Scenery.Band(x1,y1,x2,y2)
-    call Request.Redraw()
+    if y2 >= 20
+        rect x1,y1 ink 0 solid to x2,y2
+        call Restore.Scenery.Band(x1,y1,x2,y2)
+        call Request.Redraw()
+    endif
 endproc
 
 proc Clear.Explosion.Area(n)
@@ -1805,9 +1929,10 @@ proc Clear.Explosion.Area(n)
     y2 = exp.y(n)+20
     if y2 > 239 then y2 = 239
 
-    ' Erase the blast rings.  If this blast ended an ABM, erase the yellow
+    ' Erase the blast.  If this blast ended an ABM, erase the yellow
     ' flight trail as well, then restore only the scenery in either area.
     rect x1,y1 ink 0 solid to x2,y2
+    if y1 < 20 then status.dirty = true
     if exp.hast(n)
         t = 160
         if t < x1 then x1 = t
@@ -1824,6 +1949,28 @@ proc Clear.Explosion.Area(n)
     endif
     call Restore.Scenery.Band(x1,y1,x2,y2)
     call Request.Redraw()
+endproc
+
+proc Clear.Explosion.Frame(n)
+    local r,x1,y1,x2,y2
+    r = exp.drawn(n)*4
+    x1 = exp.x(n)-r
+    if x1 < 0 then x1 = 0
+    x2 = exp.x(n)+r
+    if x2 > 319 then x2 = 319
+    y1 = exp.y(n)-r
+    if y1 < 0 then y1 = 0
+    y2 = exp.y(n)+r
+    if y2 > 239 then y2 = 239
+    if (x1 <= x2) & (y1 <= y2)
+        rect x1,y1 ink 0 solid to x2,y2
+        if y1 < 20 then status.dirty = true
+        if y2 >= 190 then call Restore.Scenery.Band(x1,y1,x2,y2)
+        call Request.Redraw()
+    else
+        exp.drawn(n) = exp.radius(n)\4
+        if exp.drawn(n) < 1 then exp.drawn(n) = 1
+    endif
 endproc
 
 ' Explosion-centric collision (arcade pattern): each explosion tests the enemy
@@ -1847,7 +1994,10 @@ proc Explosion.Hit.Enemies(j)
                 if (dx >= -h) & (dx <= h)
                     dy = enemy.y(e)-ey
                     d2 = dx*dx+dy*dy
-                    if d2 <= h2 then call Destroy.Enemy(e)
+                    if d2 <= h2
+                        call Destroy.Enemy(e)
+                        if mouse.present then call Read.Mouse()
+                    endif
                 endif
             endif
         next
@@ -1893,7 +2043,14 @@ proc Update.Explosions()
                     call Park.Explosion(i)
                 else
                     stage = exp.radius(i)\4
-                    if stage <> exp.drawn(i) then call Draw.Explosion(i)
+                    if stage < 1 then stage = 1
+                    if stage <> exp.drawn(i)
+                        if stage < exp.drawn(i)
+                            call Clear.Explosion.Frame(i)
+                        else
+                            call Draw.Explosion(i)
+                        endif
+                    endif
                     if enemy.coll.enabled = false then call Explosion.Hit.Enemies(i)
                 endif
             endif
@@ -1937,7 +2094,14 @@ proc Update.Explosions()
                 call Park.Explosion(i)
             else
                 stage = exp.radius(i)\4
-                if stage <> exp.drawn(i) then call Draw.Explosion(i)
+                if stage < 1 then stage = 1
+                if stage <> exp.drawn(i)
+                    if stage < exp.drawn(i)
+                        call Clear.Explosion.Frame(i)
+                    else
+                        call Draw.Explosion(i)
+                    endif
+                endif
                 if enemy.coll.enabled = false then call Explosion.Hit.Enemies(i)
             endif
         endif
@@ -1966,7 +2130,7 @@ proc Check.Wave.End()
     local total
     total = wave.to.spawn + smart.to.spawn
     if wave.spawned >= total
-        if wave.resolved >= total then call End.Wave()
+        if wave.resolved >= total + wave.split.spawned then call End.Wave()
     endif
 endproc
 
@@ -2015,6 +2179,7 @@ proc Draw.City(i)
         rect x-6,202 ink 9 solid to x+6,204
         rect x-4,200 ink 12 solid to x+4,201
     endif
+    if blit.valid then call Blit.Cache.Patch(x-8)
 endproc
 
 proc Refresh.Cities()
@@ -2037,6 +2202,7 @@ proc Draw.Base(damaged)
         rect 163,201 ink 9 solid to 167,204
         plot ink 15 to 160,198
     endif
+    if blit.valid then call Blit.Cache.Patch(152)
 endproc
 
 proc Draw.Status()
@@ -2060,11 +2226,13 @@ proc Draw.Ammo.Dots()
 endproc
 
 proc Draw.Frame()
-    local img
-
     if status.dirty then call Draw.Status()
     if ammo.base <> ammo.drawn then call Draw.Ammo.Dots()
+    call Draw.Aim()
+endproc
 
+proc Draw.Aim()
+    local img
     img = $80
     if (time()\20) % 2 = 1 then img = $81
     if img <> aim.drawn.img | aim.x <> aim.drawn.x | aim.y <> aim.drawn.y
