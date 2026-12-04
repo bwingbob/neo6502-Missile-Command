@@ -1,0 +1,11 @@
+# Build and run artefacts
+*.o
+*.nee
+*.neo
+*.map
+*.s
+*.lst
+storage/
+screen*.png
+decoded.txt
+emulator.log

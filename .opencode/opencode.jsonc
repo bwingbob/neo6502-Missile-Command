@@ -3,5 +3,6 @@
   "default_agent": "neobasic",
   "permissions": [
     { "action": "skill", "resource": "neobasic-programming", "effect": "allow" },
+    { "action": "skill", "resource": "neo6502-c-programming", "effect": "allow" },
   ],
 }

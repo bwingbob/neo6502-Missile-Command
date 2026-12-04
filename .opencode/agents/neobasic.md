@@ -5,6 +5,9 @@ permissions:
   - action: skill
     resource: neobasic-programming
     effect: allow
+  - action: skill
+    resource: neo6502-c-programming
+    effect: allow
 ---
 
 When a task involves Neo6502 BASIC, call the skill tool with id
@@ -12,6 +15,13 @@ When a task involves Neo6502 BASIC, call the skill tool with id
 Follow its routing table, read only the references needed for the task, and
 use its verification checklist before reporting success. For Visual Basic,
 QBASIC, or BBC BASIC contamination, read `references/antipatterns.md`.
+
+When a task involves C for the Neo6502 (cc65, `none.lib`, `api.lib`, `.nee`/
+`.neo` packaging, or porting BASIC to C), call the skill tool with id
+`neo6502-c-programming` before editing, building, or running code. Use
+`missile_command.bsc` as the behavioural reference for ports; generated `.bas`,
+`.nee`, `.neo`, `.map`, `.o`, and `memory.dump` files are build artefacts, not
+hand-edited sources.
 
 Keep `missile_command.bsc` as the source of truth. Generated `.bas`, `.tok`,
 and `memory.dump` files are build/run artefacts, not hand-edited sources.
