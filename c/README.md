@@ -163,8 +163,9 @@ You can also use the VS Code task **C: run emulator** (`.vscode/tasks.json`).
 |-------|--------|
 | Arrow keys or mouse | Move the aiming crosshair. |
 | `Z` or left mouse button | Launch an ABM at the crosshair. |
-| `Z` or left mouse button on title/game over | Start or restart. |
-| `ESC` | Quit the game and return to NeoBASIC. |
+| `Z` or left mouse button on title | Start the game. |
+| `Z` or left mouse button on game over | Replay a fresh game (the default action). |
+| `ESC` | Quit: on the title or game-over screen it returns to NeoBASIC. |
 
 ## Gameplay
 
@@ -186,6 +187,10 @@ The rules are the NeoBasic game's:
 
 Two faithful quirks are intentionally preserved: the first wave clears as
 `WAVE 0 CLEARED`, and the title screen says `ATARI 2600`.
+
+When the last city falls, the game-over screen offers a replay: `Z` or click
+starts a fresh game immediately (the default action), and `ESC` returns to
+NeoBASIC. The high score is saved before the screen is shown.
 
 ## Differences from the NeoBasic version
 
@@ -263,6 +268,14 @@ Smart missiles are drawn as the arcade's magenta downward half-diamond
 **sprite** with **no trail line**. The `.bsc` optimisation drew a plain line.
 The old `.bsc` kind-2 trajectories in `eneref.bsc` are therefore superseded;
 its kind-0/1 sections remain valid parity references.
+
+### Game-over replay (new)
+
+The `.bsc` ended the program after `Show.Game.Over`. The C build loops: on the
+game-over screen, `Z` or a click replays a fresh game (the default action,
+stated on the screen as `Z OR CLICK: PLAY AGAIN`), and `ESC` quits to
+NeoBASIC. `main.c` wraps the game session in a replay loop; `ui_show_game_over`
+returns which action was chosen.
 
 ### High score
 

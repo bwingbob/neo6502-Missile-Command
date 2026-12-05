@@ -5,7 +5,7 @@
  *                                  key per pass, ESC sets quit)
  *   Show.Wave.Intro lines 703-717
  *   Show.Wave.Bonus lines 719-735
- *   Show.Game.Over  lines 737-758  (ESC exits the screen only)
+ *   Show.Game.Over  lines 737-758  (extended: fire/click replays, ESC quits)
  */
 
 #include <stdio.h>
@@ -100,9 +100,11 @@ void ui_show_wave_bonus(uint16_t pts, uint8_t alive)
     }
 }
 
-/* .bsc Show.Game.Over (lines 737-758): fire or click restarts, ESC just
- * leaves the screen (the program ends either way). */
-void ui_show_game_over(void)
+/* .bsc Show.Game.Over (lines 737-758), extended after playtest: fire or
+ * click REPLAYS a fresh game (the default action, returns 1); ESC quits
+ * the program (returns 0).  The .bsc ended the program either way; the
+ * replay loop lives in main.c. */
+uint8_t ui_show_game_over(void)
 {
     uint8_t c;
     uint8_t press;
@@ -119,7 +121,9 @@ void ui_show_game_over(void)
         neoSetCursor(15, 14);
         printf("HIGH SCORE %ld", (long)g_highscore);
         neoSetCursor(14, 17);
-        printf("PRESS Z OR CLICK");
+        printf("Z OR CLICK: PLAY AGAIN");
+        neoSetCursor(20, 19);
+        printf("ESC: QUIT");
 
         input_read_mouse();
         press = 0;
@@ -130,11 +134,11 @@ void ui_show_game_over(void)
             press = 1;
         }
         if (press) {
-            return;
+            return 1;               /* replay (default action) */
         }
         c = neoReadChar();
         if (c == 27) {
-            return;
+            return 0;               /* quit */
         }
         t = neoGetTimer32() + 3;
         while (neoGetTimer32() < t) {

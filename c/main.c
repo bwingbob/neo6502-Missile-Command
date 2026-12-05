@@ -361,185 +361,198 @@ int main(void)
         /* .bsc lines 200-202: ESC on the title ends the program. */
         return 0;
     }
-    game_start();                   /* .bsc Start.Game -> Start.Wave  */
+
+    /*
+     * Game sessions.  Z or click on the game-over screen replays a
+     * fresh game (the default action); ESC there ends the program.
+     * The .bsc ended after Show.Game.Over; the replay loop is the
+     * playtest extension (ui.c).
+     */
+    for (;;) {
+        game_start();               /* .bsc Start.Game -> Start.Wave  */
 
 #ifdef MC_DEBUG
-    print_scene_probes();
+        print_scene_probes();
 #endif
 
-    /* ------------------------------------------------------------------
-     * Main loop, ported from .bsc lines 210-321 (Phase 2).
-     * ------------------------------------------------------------------ */
-    for (;;) {
-        uint32_t now;
-        uint32_t steps;
-#ifdef MC_PROFILE
-        uint32_t frameT;
-        uint32_t t0;
-#endif
-
-        if (g_quit) {
-            break;
-        }
-        if (g_gameOver) {
-            break;
-        }
-
-        /*
-         * Poll continuously until the next 4 cs simulation tick is due.
-         * Firing and ESC never wait for the renderer or a long entity
-         * scan (.bsc lines 216-220).
-         */
+        /* ------------------------------------------------------------------
+         * Main loop, ported from .bsc lines 210-321 (Phase 2).
+         * ------------------------------------------------------------------ */
         for (;;) {
-            input_poll_fire();
+            uint32_t now;
+            uint32_t steps;
+#ifdef MC_PROFILE
+            uint32_t frameT;
+            uint32_t t0;
+#endif
+
             if (g_quit) {
                 break;
             }
-            now = neoGetTimer32();
-            if (now - g_sim.last >= SIM_TICK_CS) {
+            if (g_gameOver) {
                 break;
             }
-        }
-        if (g_quit) {
-            break;
-        }
 
-        /*
-         * Batch elapsed ticks into one update.  A slow frame makes larger
-         * steps, not slower missile travel (.bsc lines 222-230).
-         */
-        now = neoGetTimer32();
-        steps = (now - g_sim.last) / SIM_TICK_CS;
-        if (steps < 1) {
-            steps = 1;
-        }
-        if (steps > SIM_MAX_STEPS) {
-            steps = SIM_MAX_STEPS;
-        }
-        g_sim.last += steps * SIM_TICK_CS;
-        /* .bsc line 229: sim.last is never ahead of now, so the unsigned
-         * difference is well defined. */
-        if (now - g_sim.last > SIM_RESYNC_CS) {
-            g_sim.last = now;
-        }
-        g_sim.clock += steps;
-        g_sim.steps = (uint8_t)steps;
+            /*
+             * Poll continuously until the next 4 cs simulation tick is due.
+             * Firing and ESC never wait for the renderer or a long entity
+             * scan (.bsc lines 216-220).
+             */
+            for (;;) {
+                input_poll_fire();
+                if (g_quit) {
+                    break;
+                }
+                now = neoGetTimer32();
+                if (now - g_sim.last >= SIM_TICK_CS) {
+                    break;
+                }
+            }
+            if (g_quit) {
+                break;
+            }
 
-        /* Rotate the start slot each frame (.bsc lines 235-239). */
-        g_sim.parity ^= 1;
-        g_sim.turn = (uint8_t)((g_sim.turn + 1) & 3);
-        g_sim.turn5 = (uint8_t)((g_sim.turn5 + 1) % 5);
+            /*
+             * Batch elapsed ticks into one update.  A slow frame makes larger
+             * steps, not slower missile travel (.bsc lines 222-230).
+             */
+            now = neoGetTimer32();
+            steps = (now - g_sim.last) / SIM_TICK_CS;
+            if (steps < 1) {
+                steps = 1;
+            }
+            if (steps > SIM_MAX_STEPS) {
+                steps = SIM_MAX_STEPS;
+            }
+            g_sim.last += steps * SIM_TICK_CS;
+            /* .bsc line 229: sim.last is never ahead of now, so the unsigned
+             * difference is well defined. */
+            if (now - g_sim.last > SIM_RESYNC_CS) {
+                g_sim.last = now;
+            }
+            g_sim.clock += steps;
+            g_sim.steps = (uint8_t)steps;
 
-#ifdef MC_PROFILE
-        frameT = now;               /* .bsc line 254 */
-#endif
-
-        input_poll_fire();          /* .bsc line 257 */
-        if (g_quit) {
-            break;
-        }
-        input_read_movement();      /* .bsc line 259 */
-
-        /*
-         * Restore cleared scenery immediately, but repaint live objects
-         * once after all updates and before a possible wave transition
-         * (.bsc lines 261-296).
-         */
-        g_redrawDefer = true;
-        g_sim.end = neoGetTimer32() + 2;
-#ifdef MC_PROFILE
-        t0 = neoGetTimer32();
-#endif
-        entities_update_explosions();
-#ifdef MC_PROFILE
-        PROF_SPAN(expCs, t0);
-        g_prof.expCount += 1;
-#endif
-        if (g_mousePresent) {
-            input_read_mouse();     /* .bsc line 271 */
-        }
-        g_sim.end = neoGetTimer32() + 3;
-#ifdef MC_PROFILE
-        t0 = neoGetTimer32();
-#endif
-        entities_update_abms();
-#ifdef MC_PROFILE
-        PROF_SPAN(abmCs, t0);
-        g_prof.abmCount += 1;
-#endif
-        if (g_mousePresent) {
-            input_read_mouse();     /* .bsc line 279 */
-        }
-        g_sim.end = neoGetTimer32() + 3;
-#ifdef MC_PROFILE
-        t0 = neoGetTimer32();
-#endif
-        entities_update_enemies();
-#ifdef MC_PROFILE
-        PROF_SPAN(enemyCs, t0);
-        g_prof.enemyCount += 1;
-#endif
-        entities_update_flyers();   /* jet/saucer drift, drops, despawn */
-        if (g_mousePresent) {
-            input_read_mouse();     /* .bsc line 287 */
-        }
-        g_redrawDefer = false;
-        if (g_redrawPending) {
-            g_redrawPending = false;
-            render_redraw_dynamic();
-        }
-        if (g_expRoundEnabled) {
-            /* .bsc lines 293-296: opt-in round-robin set advance; this is
-             * exp.round.set, distinct from the five-parity sim.turn5. */
-            g_expRoundSet = (uint8_t)((g_expRoundSet + 1) % 5);
-        }
-        game_check_wave_end();      /* .bsc line 297 */
+            /* Rotate the start slot each frame (.bsc lines 235-239). */
+            g_sim.parity ^= 1;
+            g_sim.turn = (uint8_t)((g_sim.turn + 1) & 3);
+            g_sim.turn5 = (uint8_t)((g_sim.turn5 + 1) % 5);
 
 #ifdef MC_PROFILE
-        t0 = neoGetTimer32();
+            frameT = now;               /* .bsc line 254 */
 #endif
-        render_frame();             /* .bsc line 300: Draw.Frame */
+
+            input_poll_fire();          /* .bsc line 257 */
+            if (g_quit) {
+                break;
+            }
+            input_read_movement();      /* .bsc line 259 */
+
+            /*
+             * Restore cleared scenery immediately, but repaint live objects
+             * once after all updates and before a possible wave transition
+             * (.bsc lines 261-296).
+             */
+            g_redrawDefer = true;
+            g_sim.end = neoGetTimer32() + 2;
 #ifdef MC_PROFILE
-        PROF_SPAN(drawCs, t0);
-        g_prof.drawCount += 1;
+            t0 = neoGetTimer32();
+#endif
+            entities_update_explosions();
+#ifdef MC_PROFILE
+            PROF_SPAN(expCs, t0);
+            g_prof.expCount += 1;
+#endif
+            if (g_mousePresent) {
+                input_read_mouse();     /* .bsc line 271 */
+            }
+            g_sim.end = neoGetTimer32() + 3;
+#ifdef MC_PROFILE
+            t0 = neoGetTimer32();
+#endif
+            entities_update_abms();
+#ifdef MC_PROFILE
+            PROF_SPAN(abmCs, t0);
+            g_prof.abmCount += 1;
+#endif
+            if (g_mousePresent) {
+                input_read_mouse();     /* .bsc line 279 */
+            }
+            g_sim.end = neoGetTimer32() + 3;
+#ifdef MC_PROFILE
+            t0 = neoGetTimer32();
+#endif
+            entities_update_enemies();
+#ifdef MC_PROFILE
+            PROF_SPAN(enemyCs, t0);
+            g_prof.enemyCount += 1;
+#endif
+            entities_update_flyers();   /* jet/saucer drift, drops, despawn */
+            if (g_mousePresent) {
+                input_read_mouse();     /* .bsc line 287 */
+            }
+            g_redrawDefer = false;
+            if (g_redrawPending) {
+                g_redrawPending = false;
+                render_redraw_dynamic();
+            }
+            if (g_expRoundEnabled) {
+                /* .bsc lines 293-296: opt-in round-robin set advance; this is
+                 * exp.round.set, distinct from the five-parity sim.turn5. */
+                g_expRoundSet = (uint8_t)((g_expRoundSet + 1) % 5);
+            }
+            game_check_wave_end();      /* .bsc line 297 */
+
+#ifdef MC_PROFILE
+            t0 = neoGetTimer32();
+#endif
+            render_frame();             /* .bsc line 300: Draw.Frame */
+#ifdef MC_PROFILE
+            PROF_SPAN(drawCs, t0);
+            g_prof.drawCount += 1;
 #endif
 
 #ifdef MC_DEBUG
-        /* Aim/fire readout at a fixed cell; the smoke run asserts the
-         * final value in the after-input decode. */
-        {
-            static uint32_t dbgNext;
-            if (neoGetTimer32() >= dbgNext) {
-                int16_t spx;
-                int16_t spy;
-                dbgNext = neoGetTimer32() + 30;
-                neoSpritePos(0, &spx, &spy);
-                neoSetCursor(0, 28);
-                printf("AIM=%d,%d S=%d,%d E=%u F=%u    ",
-                       (int)g_aim.x, (int)g_aim.y, (int)spx, (int)spy,
-                       (unsigned)NEO_ERR, (unsigned)g_dbgFires);
+            /* Aim/fire readout at a fixed cell; the smoke run asserts the
+             * final value in the after-input decode. */
+            {
+                static uint32_t dbgNext;
+                if (neoGetTimer32() >= dbgNext) {
+                    int16_t spx;
+                    int16_t spy;
+                    dbgNext = neoGetTimer32() + 30;
+                    neoSpritePos(0, &spx, &spy);
+                    neoSetCursor(0, 28);
+                    printf("AIM=%d,%d S=%d,%d E=%u F=%u    ",
+                           (int)g_aim.x, (int)g_aim.y, (int)spx, (int)spy,
+                           (unsigned)NEO_ERR, (unsigned)g_dbgFires);
+                }
             }
-        }
 #endif
 
-        input_poll_fire();          /* .bsc line 305 */
+            input_poll_fire();          /* .bsc line 305 */
 
 #ifdef MC_PROFILE
-        g_prof.frameCs += neoGetTimer32() - frameT;
-        g_prof.frameCount += 1;
-        if (neoGetTimer32() >= g_prof.nextFlush) {
-            profile_flush();        /* .bsc lines 316-319 */
-            g_prof.nextFlush = neoGetTimer32() + 500;
-        }
+            g_prof.frameCs += neoGetTimer32() - frameT;
+            g_prof.frameCount += 1;
+            if (neoGetTimer32() >= g_prof.nextFlush) {
+                profile_flush();        /* .bsc lines 316-319 */
+                g_prof.nextFlush = neoGetTimer32() + 500;
+            }
 #endif
+        }
+
+#ifdef MC_PROFILE
+        profile_flush();            /* .bsc lines 323-325 */
+#endif
+
+        highscore_save();           /* .bsc lines 334-339 */
+        sfx_game_over();
+        if (ui_show_game_over() == 0) {
+            /* ESC on the game-over screen: end the program. */
+            break;
+        }
+        /* Z or click: replay - loop back to game_start(). */
     }
-
-#ifdef MC_PROFILE
-    profile_flush();                /* .bsc lines 323-325 */
-#endif
-
-    highscore_save();               /* .bsc lines 334-339 */
-    sfx_game_over();
-    ui_show_game_over();            /* .bsc Show.Game.Over */
     return 0;
 }

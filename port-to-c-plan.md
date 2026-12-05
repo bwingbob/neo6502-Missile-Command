@@ -684,6 +684,24 @@ and each drops one MIRV at a random point if not shot down first.
   - Consequence for the .bsc oracles: eneref.bsc's kind-2 smart
     trajectories are superseded by this arcade port; its kind-0/1
     sections remain valid parity references.
+- **Game-over replay (playtest follow-up)**: the .bsc ended the
+  program after Show.Game.Over; the C build now loops.  The game-over
+  screen states the options (`Z OR CLICK: PLAY AGAIN` / `ESC: QUIT`)
+  and returns the choice: fire or click - the DEFAULT action - replays
+  a fresh game via game_start(), ESC returns to NeoBASIC.  main.c
+  wraps the session in a replay loop (the high score is saved before
+  the screen shows, so a beaten record survives replays).
+  - Verified by c/flowtest.c (restructured): the second injected Z now
+    exercises the real replay path - pre-replay rows W=2 SC=750
+    AM=10/20 GO=1, then RP=1 W=1 SC=0 AM=10/20 AL=6 after the real
+    game_start() (score/wave/ammo reset, cities rebuilt).  Harness
+    notes: the replay re-runs game_start, so the deterministic rows
+    moved below the playfield status (rows 6-10) with pre-replay
+    values captured before the replay; the injected key's queued char
+    must be drained or the harness falls through to the NeoBASIC
+    banner; the inline HIGS save moved before the replay (game_start
+    resets the score) and the run still overwrites storage/HIGS with
+    the harness score - restore it afterwards.
 - **Highscore load 16-bit wrap (found by playtest)**: the user's real
   38450 save read back as HI -27086 - atoi is 16-bit in cc65.  The
   load now uses atol.  (The .bsc's val() on a text number is fine;

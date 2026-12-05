@@ -6,18 +6,19 @@
  *   forced wave-end (bonus math) -> Show.Wave.Bonus -> wave 2 (city
  *   persistence, ammo reset) -> six city impacts -> game over ->
  *   highscore save (g_highscore pre-cleared so the save fires) ->
- *   Show.Game.Over (exits on the second injected Z) -> final rows.
+ *   Show.Game.Over (exits on the second injected Z, now the REPLAY
+ *   action) -> replay via the real game_start -> final rows.
  *
- * Deterministic rows (printed after the screens, no scrolling):
- *   row 0  HI=<loaded high score>
- *   row 1  B=<bonus> AL=<cities saved>
- *   row 2  W=<wave> SC=<score> AM=<a>/<r>
- *   row 3  GO=<game over> DONE
- *   row 4  GO-SCREEN          (printed after Show.Game.Over returns)
+ * Deterministic rows (printed after the replay so they survive the
+ * screens; the playfield status owns rows 0-1):
+ *   row 6  HI=<boot high score> B=<bonus> AL=<cities saved>
+ *   row 7  W=<wave> SC=<score> AM=<a>/<r> GO=<game over>   (pre-replay)
+ *   row 8  GO-SCREEN          (Show.Game.Over returned)
+ *   row 9  RP=<replay> W=<wave> SC=<score> AM=<a>/<r> AL=<cities> (post)
+ *   row 10 DONE
  */
 
 #include <stdio.h>
-#include <string.h>
 
 #include "game.h"
 #include "entities.h"
@@ -31,19 +32,25 @@
 #include "main.c"
 #undef main
 
-static char lines[21][54];
-
 int main(void)
 {
     uint8_t i;
     uint8_t alive;
     uint32_t bonus;
+    int32_t hi0;
+    uint16_t w2;
+    int32_t sc2;
+    uint8_t amb2;
+    uint8_t amr2;
+    uint8_t go;
+    uint8_t replay;
+    uint8_t alive2;
 
     neoSetTextColour(7, 0);
     neoCls();
     g_mousePresent = 0;
     highscore_load();
-    sprintf(lines[0], "HI=%ld", (long)g_highscore);
+    hi0 = g_highscore;
     g_highscore = 0;                /* force the save to fire at game over */
 
     render_load_bank();
@@ -73,6 +80,10 @@ int main(void)
         }
     }
     bonus = 750;                    /* (10+20)*5 + 6*100, x1: asserted value */
+    w2 = g_wave;
+    sc2 = g_score;
+    amb2 = g_ammoBase;
+    amr2 = g_ammoReserve;
 
     /* Force game over: six enemies impact all six cities. */
     for (i = 0; i < CITY_COUNT; ++i) {
@@ -98,10 +109,10 @@ int main(void)
     g_sim.turn = (uint8_t)((g_sim.turn + 1) & 3);
     g_sim.clock += 4;
     entities_update_enemies();      /* settle */
+    go = g_gameOver;
 
-    ui_show_game_over();            /* exits on the second injected Z */
-
-    /* .bsc lines 334-339 inline: save when beaten (throwaway harness). */
+    /* .bsc lines 334-339 inline: save when beaten (throwaway harness).
+     * Before the replay - game_start() resets the score. */
     if (g_score > g_highscore) {
         FILE *f = fopen("HIGS", "w");
         if (f != NULL) {
@@ -110,17 +121,39 @@ int main(void)
         }
     }
 
-    /* Final deterministic rows. */
-    neoSetCursor(0, 1);
-    printf("B=%u AL=%u     ", (unsigned)bonus, (unsigned)alive);
-    neoSetCursor(0, 2);
-    printf("W=%u SC=%ld AM=%u/%u  ", (unsigned)g_wave, (long)g_score,
-           (unsigned)g_ammoBase, (unsigned)g_ammoReserve);
-    neoSetCursor(0, 3);
-    printf("GO=%u DONE", (unsigned)g_gameOver);
-    neoSetCursor(0, 4);
-    printf("GO-SCREEN");
+    /* Show.Game.Over: the second injected Z is now the REPLAY action. */
+    replay = ui_show_game_over();
+    if (replay) {
+        game_start();               /* what main.c does on the replay path */
+    }
+    alive2 = 0;
+    for (i = 0; i < CITY_COUNT; ++i) {
+        if (g_cityAlive[i]) {
+            alive2 += 1;
+        }
+    }
 
+    /* Deterministic rows, printed after the replay so they survive the
+     * screens; the replayed playfield status owns rows 0-1. */
+    neoSetCursor(0, 6);
+    printf("HI=%ld B=%u AL=%u", (long)hi0, (unsigned)bonus,
+           (unsigned)alive);
+    neoSetCursor(0, 7);
+    printf("W=%u SC=%ld AM=%u/%u GO=%u", (unsigned)w2, (long)sc2,
+           (unsigned)amb2, (unsigned)amr2, (unsigned)go);
+    neoSetCursor(0, 8);
+    printf("GO-SCREEN");
+    neoSetCursor(0, 9);
+    printf("RP=%u W=%u SC=%ld AM=%u/%u AL=%u", (unsigned)replay,
+           (unsigned)g_wave, (long)g_score, (unsigned)g_ammoBase,
+           (unsigned)g_ammoReserve, (unsigned)alive2);
+    neoSetCursor(0, 10);
+    printf("DONE");
+
+    while (neoReadChar() != 0) {
+        /* Drain the injected taps' queued chars so the wait loop below
+         * does not exit to BASIC immediately. */
+    }
     while (neoReadChar() == 0) {
         /* Stay on screen until the smoke script kills the emulator. */
     }
