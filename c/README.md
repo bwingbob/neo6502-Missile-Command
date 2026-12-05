@@ -1,0 +1,371 @@
+# Missile Command — C port (cc65)
+
+A native C port of the project's NeoBasic game, built for the Neo6502 with
+[cc65](https://cc65.github.io/) and PeteGollan's `Neo6502-programs` runtime.
+It runs the same rules and pacing as
+[`../missile_command.bsc`](../missile_command.bsc) and adds the Atari-arcade
+touches listed under [Differences](#differences-from-the-neobasic-version).
+
+`missile_command.bsc` remains the behavioural source of truth. The C port is
+compared against it after every phase; the few deliberate deviations are
+documented here and in [`../port-to-c-plan.md`](../port-to-c-plan.md).
+
+## Status
+
+- Phases 0–11 are complete and verified: wrapper/runtime checks, static scene,
+  input, ABMs, explosions, enemies, deferred repaints, scenery blitter cache,
+  game flow/high score, frame measurement, sound, and the jet/saucer/smart-bomb
+  enhancements.
+- Full-kernel parity harnesses (`abmtest`, `exptest`, `enetest`) match the
+  NeoBasic oracle programs with zero differences for kinds 0/1 enemies, ABMs,
+  and explosions.
+- Measured frame cost: **9.79 cs per full update + draw cycle** at the
+  maintained 8 enemy / 8 ABM / 5 explosion load (100 Hz firmware timer). The
+  NeoBasic build was 16.35 cs for half a sweep (~33 cs full), so the C build is
+  roughly 3.3× faster per full sweep.
+- Everything below has been run in the Windows emulator. It has **not** been
+  tested on physical Neo6502 hardware.
+
+## Requirements
+
+| Component | Purpose | Notes |
+|-----------|---------|-------|
+| cc65 / `cl65` | 65C02 compiler and linker | `build.sh` uses `$CL65`, `cl65` on `PATH`, `/tmp/neocskill/cc65/bin/cl65`, or `~/cc65/bin/cl65`. |
+| PeteGollan `Neo6502-programs` | `crt0.o`, `none.lib`, `api.lib`, headers | Vendored at `.opencode/skills/neo6502-c-programming/vendor/Neo6502-programs`; fetch it with the setup script below. |
+| Python 3 + `exec.zip` | Package `mc.nee` into `mc.neo` | Auto-found in `../neo6502/exec.zip` or `~/Documents/neo6502/exec.zip`; override with `NEO_EXECZIP`. |
+| `neo` emulator | Run the packaged program | Either on `PATH` or invoked by full path. |
+| `../storage/graphics.gfx` | Sprite bank (crosshair, flyers, smart heads) | Present in the repository; must be the current 17-sprite bank. |
+
+Fetch the cc65 runtime once:
+
+```sh
+# Linux / WSL, from the project root
+.opencode/skills/neo6502-c-programming/scripts/setup-upstream.sh
+```
+
+```powershell
+# Windows, from the project root
+powershell -NoProfile -ExecutionPolicy Bypass -File `
+  .opencode\skills\neo6502-c-programming\scripts\setup-upstream.ps1
+```
+
+The skill's toolchain reference explains installing cc65 itself:
+`.opencode/skills/neo6502-c-programming/references/toolchain.md`.
+
+## Build
+
+From `c/`:
+
+```sh
+./build.sh              # Linux or WSL
+./build.sh --no-package # link only; produce mc.nee without packaging
+```
+
+```powershell
+.\build.ps1             # Windows; uses native cl65, else delegates to WSL
+.\build.ps1 -NoPackage  # link only
+```
+
+The build links these sources with
+`--static-locals -t none -C neo6502.cfg -O --cpu 65c02`:
+
+```text
+main.c game.c entities.c collide.c input.c render.c
+scenery.c ui.c sounds.c neo6502_api.c
+```
+
+and produces:
+
+- `mc.nee` — linked binary at `$0800`
+- `mc.neo` — `exec.zip` container with load/exec headers (the runnable file)
+- `mc.map` — linker map (useful for RAM/stack questions)
+
+Packaging can be done manually if `exec.zip` is not where the scripts expect:
+
+```sh
+python3 /path/to/exec.zip mc.nee@800 run@800 -omc.neo
+```
+
+Useful environment variables:
+
+| Variable | Effect |
+|----------|--------|
+| `NEO_C_ROOT` | Path to the `Neo6502-programs` checkout. |
+| `NEO_EXECZIP` | Path to `exec.zip`. |
+| `CL65` | Path to `cl65`. |
+| `MC_EXTRA_FLAGS` | Extra compiler flags, e.g. `-DMC_PROFILE` or `-DMC_DEBUG`. |
+
+`MC_DEBUG` prints scene pixel probes for scripted checks. `MC_PROFILE` records
+frame/pass timings in `storage/PROFILE.DAT`. Both are compile-time options;
+the shipped build defines neither.
+
+Generated `.nee`, `.neo`, `.map`, `.o`, and `.s` files are build artefacts and
+are ignored by git. Do not edit them by hand.
+
+## Run
+
+Run from the **project root** so the emulator's storage maps to the repository
+`storage/` directory (or pass the path explicitly):
+
+```sh
+neo c/mc.neo keys
+```
+
+`keys` is an emulator loader argument that lets the program receive `ESC`
+(without it, a bare `ESC` closes the emulator; `Ctrl+ESC` still does).
+On Windows the VS Code task uses:
+
+```powershell
+& 'T:\bobwi\Projects\neo6502\neo.exe' 'c\mc.neo' 'keys'
+```
+
+If the emulator cannot see the repository storage, pass it:
+
+```sh
+neo path:storage c/mc.neo keys
+```
+
+The game loads `graphics.gfx` from the emulator storage root. The current
+`../storage/graphics.gfx` contains 17 sprites and is required for the flyers and
+smart-missile heads. The high score is read from and written to `HIGS` in the
+same storage directory (plain text, compatible with the NeoBasic build).
+`BLIT.ENABLE` in storage keeps the cached-scenery fast path enabled.
+
+You can also use the VS Code task **C: run emulator** (`.vscode/tasks.json`).
+
+## Controls
+
+| Input | Action |
+|-------|--------|
+| Arrow keys or mouse | Move the aiming crosshair. |
+| `Z` or left mouse button | Launch an ABM at the crosshair. |
+| `Z` or left mouse button on title/game over | Start or restart. |
+| `ESC` | Quit the game and return to NeoBASIC. |
+
+## Gameplay
+
+The rules are the NeoBasic game's:
+
+- Six cities flank one central ABM base. Up to 10 ABMs are loaded at once, with
+  30 per wave.
+- ABMs fly at a fixed 12 px per 4 cs simulation tick to the target position
+  chosen when fired; their explosions destroy enemies inside the blast.
+- Ballistic missiles score 25; cruise and smart missiles score 125. Unused ABMs
+  score 5 and surviving cities score 100 at wave end, all multiplied by the
+  wave multiplier.
+- From wave 2, one ballistic missile per wave can split into three additional
+  missiles at a random point (reusing the proven `Split.Enemy` path).
+- Cruise and smart missiles arrive from wave 7; smart missiles dodge
+  explosions using the arcade algorithm (see differences).
+- A spare city is earned every 10,000 points.
+- High score lives in `storage/HIGS`.
+
+Two faithful quirks are intentionally preserved: the first wave clears as
+`WAVE 0 CLEARED`, and the title screen says `ATARI 2600`.
+
+## Differences from the NeoBasic version
+
+### Performance and internals
+
+- The C port uses the NeoBasic build's accepted optimisations as its **default
+  path**: launch-time fixed-point ABM paths, explosion-centric collision,
+  deferred dynamic redraw, the 8-ABM overload guard, oldest-slot explosion
+  reuse, and pixelated explosions.
+- The BASIC `enemy.zone` / `zone.item` X-buckets are **not ported**. They were
+  a BASIC CPU optimisation; C scans the eight enemy slots linearly, which is
+  behaviourally identical and nearly free. Zones can be added back if the frame
+  budget ever needs it.
+- All state is file-scope static (no heap and no large stack arrays), matching
+  the 1 KB stack and the `--static-locals` build. The code has no recursion and
+  is not reentrant.
+
+### Sound (new)
+
+The NeoBasic game is silent. The C build has a four-channel Atari-style sound
+layer (`sounds.c`):
+
+- enemy-fall siren on channel 0 (a queued falling tone that repeats through the
+  engine's 100–1200 Hz window),
+- rising ABM launch on channel 1,
+- alternating detonation rumbles on channels 2/3, so overlapping explosions do
+  not cut each other off,
+- impact hits, plus short wave-start and game-over jingles.
+
+The tested emulator build silently ignores sound function 7 and SFX presets
+`>= 0x14`; the shipped code avoids both and uses the engine tones plus
+`EXPL_LONG` (`0x13`). Sound behaviour may differ on other firmware builds.
+
+### Jet and flying saucer (new)
+
+From wave 2, each wave can send a **jet** (50% chance) and a **flying saucer**
+(25%) across the sky. Both spawn after a random delay, at a random altitude,
+in a random direction. If not shot down before their random drop point, they
+release one kind-0 MIRV at that point — a normal ballistic, so the
+once-per-wave midair split check applies to it too.
+
+- Flyers move 1.5 px per update cycle (25% slower than the first 2 px pass),
+  with an 8.8 remainder. Pacing is cosmetic and tied to frame rate, so flyers
+  slow down under heavy load.
+- A flyer kill scores 100 × wave multiplier, chains an explosion, and can award
+  a bonus city.
+- A flyer blocks the wave end while it is alive **or still scheduled**, and a
+  dropped MIRV must resolve (including its splits) before the wave can end, so
+  a wave never finishes under an active flyer.
+- Flyers are not wave obligations themselves; they are optional events.
+
+### Smart missiles (behaviour change)
+
+The `.bsc` smart-bomb dodge reverses `vx` on every danger tick. The C port
+replaces it with the **original arcade algorithm**, ported from the rev 3
+disassembly at
+[6502disassembly.com/va-missile-command](https://6502disassembly.com/va-missile-command/MissileCommand.html)
+(`$630d–$64cf`):
+
+- movement is quantized to 16 directions in exact 8.8 cos/sin 22.5° steps;
+- proximity is tested on the arcade's eight-point diamond, geometrically
+  against the explosion slots (the arcade peeks framebuffer pixels; its false
+  positives on missile heads and the ABM target `X` are not ported);
+- the desired direction uses the arcade's slope bands and sign quadrants; the
+  evade probes ±9 angles with the quadrant masks, falls back to ±4 in 8-dir
+  space, then goes direct;
+- below wave 9 smart bombs never dodge upward (arcade `$6327`);
+- within 8 px of the screen sides, 25 px of the top, or 45 px of the ground
+  they fly direct;
+- the evade step replaces velocity movement for one update batch and re-aims
+  next batch, so bombs return to their direct path instead of permanently
+  reversing.
+
+Smart missiles are drawn as the arcade's magenta downward half-diamond
+**sprite** with **no trail line**. The `.bsc` optimisation drew a plain line.
+The old `.bsc` kind-2 trajectories in `eneref.bsc` are therefore superseded;
+its kind-0/1 sections remain valid parity references.
+
+### High score
+
+The C loader uses `atol` (32-bit). cc65's `atoi` is only 16-bit, so a real
+`38450` save previously wrapped to `-27086`. The file format is unchanged and
+still shared with the NeoBasic build.
+
+### Not ported
+
+BASIC-only infrastructure is intentionally absent:
+
+- the benchmark harness and `PROFILE.*.DAT` writers (the C build uses the
+  compile-time `MC_PROFILE` option instead);
+- the opt-in storage triggers `ABM.PATH.ENABLE`, `EXP.ROUND.ENABLE`,
+  `ENEMY.COLL.ENABLE`, `AIM.FIXED.ENABLE`, and `ABM.OVERLOAD.OFF` — the C
+  defaults are the NeoBasic defaults;
+- `BLIT.ENABLE` and `HIGS` **are** preserved, with the same semantics.
+
+## Graphics bank and art
+
+`../gfx_src/make_sprites.py` generates the 16×16 sprite sheet; `makeimg.zip`
+turns it into `graphics.gfx`. The current bank has 17 sprites:
+
+| Image | Sprite | Source |
+|-------|--------|--------|
+| `$80` | aiming crosshair | NeoBasic original |
+| `$8E` | jet | arcade capture, frame 120 |
+| `$8F` | flying saucer | arcade capture, frame 1020 |
+| `$90` | smart-missile head | arcade capture, ~35 s (frame 1744) |
+
+The first 14 sprites are byte-identical to the original bank. The jet and
+saucer are magenta and were measured from the user-provided capture
+`../gfx_src/atari000.avi`: the jet flies left-to-right from 0 s (the sprite flip
+handles right-to-left passes), and the saucer is a symmetric spoked starburst
+drifting right-to-left from 15 s. To change art, edit `make_sprites.py`,
+re-run it followed by `makeimg`, and copy the result into `../storage/graphics.gfx`.
+
+## Source layout
+
+| File | Responsibility |
+|------|----------------|
+| `main.c` | Entry point, main loop, wave/game flow, high score, build flags. |
+| `game.h`, `game.c` | Constants, entity structs, shared game state. |
+| `entities.c/.h` | Enemies, ABMs, explosions, splits, dodge, flyers, smart heads. |
+| `collide.c/.h` | Explosion-centric collision kernel and hit/impact calls. |
+| `input.c/.h` | Mouse aim, held keys, fire/quit. |
+| `render.c/.h` | Trails, explosions, scenery, status, crosshair, deferred redraw. |
+| `scenery.c/.h` | Blitter cache capture/patch and scenery-band restore. |
+| `ui.c/.h` | Title, wave intro/bonus, game over screens. |
+| `sounds.c/.h` | Four-channel Atari-style sound design. |
+| `neo6502_api.c/.h` | Typed firmware API wrappers (from the skill starter). |
+| `neo6502.cfg` | cc65 linker configuration for the Neo6502. |
+| `build.sh`, `build.ps1` | Linux/WSL and Windows build + packaging. |
+
+The `*test.c` files are standalone verification harnesses. They are **not** in
+the build's source list and cost nothing in `mc.neo`; each has its own
+`main()` and is built by swapping the `SOURCES` entry (or calling `cl65`
+directly). Results that must survive a screen transition are written under
+`storage/`.
+
+| Harness | Verifies |
+|---------|----------|
+| `abmtest.c`, `exptest.c`, `enetest.c` | ABM, explosion, and enemy kernels against the NeoBasic oracle programs. |
+| `redtest.c` | Deferred dynamic redraw. |
+| `blittest.c` | Scenery blitter cache and header checks. |
+| `flowtest.c` | Title → wave → bonus → game over → high-score save (two scripted runs). |
+| `benchtest.c` | Frame cost at the maintained high load. |
+| `soundtest.c` | Every sound call path leaves the expected queue state. |
+| `planetest.c` | Flyer schedule, movement, MIRV drop, kill, and wave accounting. |
+| `planeflow.c` | Flyer-aware wave-end gate through the real game flow. |
+| `planedrop.c` | Drop reliability with an idle player; logs to `storage/PDROP.LOG`. |
+| `smarttest.c` | Smart sprite head tracking, arcade dodge deviation, no trail. |
+
+## Verification
+
+Use the Windows smoke script for a scripted emulator run and screenshot decode:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& `
+  '.opencode\skills\neo6502-c-programming\scripts\neo_c_smoke.ps1' `
+  'c\mc.neo' -Expect 'MISSILE COMMAND','PRESS Z OR CLICK' -Key z `
+  -Fg '255,241,232' -Storage (Join-Path (Get-Location) 'storage')"
+```
+
+It starts a fresh emulator, captures the screen, decodes the text, checks the
+strings, and writes screenshots/decoded text to its work directory. `-Fg`
+matches the emulator's near-white colour 7; without it the decoder reports a
+blank screen. Add `-BootDelay 1` if a slow machine needs longer before the
+first capture. For a smoke check of a different phase, point `-Expect` at that
+harness's rows.
+
+Minimum gate for a code change:
+
+1. `./build.sh` (or `.\build.ps1`) completes with exit code 0.
+2. `mc.neo` is newer than the sources and the smoke check passes.
+3. In-game regression still shows the title, starts with `Z`, and displays the
+   playfield status (`SCORE`, `WAVE`, `HI`, `ABM`, `BASE`, `SPARE`).
+4. Checks that depend on runtime state use the harnesses above rather than
+   eyeballing a screenshot.
+
+## Known limitations and notes
+
+- Verified on the Windows emulator only; physical-hardware timing and sound are
+  unverified.
+- The 100 Hz firmware timer is the measurement granularity (1 cs). The frame
+  counter was unreliable for burst timing and is not used.
+- `neoSpritePos` read in the same frame as `neoSpriteSet` can return `-1,-1`;
+  the sprite state commits at render. Later reads are correct.
+- The emulator silently ignores sound function 7 and SFX presets `>= 0x14`.
+  Do not switch the sound code to them without re-verifying on the target
+  firmware.
+- Flyer pacing is per rendered frame, not per simulation tick, so heavy scenes
+  slow flyers as well as everything else. `FLYER_SPEED` in `game.h` is the one
+  tuning constant.
+- Art is swappable, but the flyers and smart heads depend on the 17-sprite
+  bank; an older 14-sprite `graphics.gfx` will draw the wrong images.
+
+## References
+
+- [`../missile_command.bsc`](../missile_command.bsc) — behavioural source of
+  truth (NeoBasic).
+- [`../port-to-c-plan.md`](../port-to-c-plan.md) — phase-by-phase port record,
+  measurements, deviations, and verification evidence.
+- [`../optimize-plan.md`](../optimize-plan.md) — the NeoBasic optimisation work
+  that set the performance baseline.
+- `../.opencode/skills/neo6502-c-programming/references/` — toolchain, runtime,
+  API, graphics, testing, and pitfalls.
+- [Missile Command disassembly (rev 3), Andy McFadden](https://6502disassembly.com/va-missile-command/MissileCommand.html)
+  — source of the smart-bomb dodge algorithm.
+- Original game by Dave Theurer and Rich Adam, Atari, 1980.
