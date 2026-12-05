@@ -84,7 +84,9 @@ sprite bank `graphics.gfx`, and a README.txt (the game loads the bank
 from the emulator storage root, so the unzipped folder can serve as the
 storage path: `neo path:dist/msl-cmd dist/msl-cmd/mc.neo`).  The folder
 is zipped to `dist/msl-cmd.zip`.  `--dist` requires packaging (it
-cannot be combined with `--no-package`).  `dist/` is gitignored.
+cannot be combined with `--no-package`).  This is the publish step, not
+part of a normal build: `dist/` is committed, so rebuild it (and commit
+the refreshed folder and zip) only when publishing a release.
 
 and produces:
 

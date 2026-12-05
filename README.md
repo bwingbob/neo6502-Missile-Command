@@ -5,6 +5,12 @@ The Neo6502 version of Atari's Missile Command, written in C with
 `include/`, verification harnesses in `tests/`; that build is the
 project's source of truth.
 
+> **Just want to play?** Download
+> [`dist/msl-cmd.zip`](dist/msl-cmd.zip) and extract the two files
+> (`mc.neo` and `graphics.gfx`) onto the root of the drive used with the
+> Neo6502 — or into your emulator's storage directory if you run the
+> game in the emulator — then load `mc.neo`.
+
 The project began as a NeoBasic recreation of the Atari 2600 version and
 was ported to C phase-by-phase (each phase verified against the BASIC
 build with scripted emulator checks). When the port completed, the
@@ -49,11 +55,11 @@ differences from the original BASIC build.
 ./build.sh          # Linux/WSL   (.\build.ps1 on Windows)
 ```
 
-Add `--dist` (`-Dist` on Windows) to also assemble a distribution:
-`dist/msl-cmd/` containing the packaged `mc.neo`, the sprite bank
-`graphics.gfx`, and a short README.txt — zipped to `dist/msl-cmd.zip`
-(the zip contents can serve as an emulator storage directory, or be
-dropped into an existing one).
+Add `--dist` (`-Dist` on Windows) to assemble a release: `dist/msl-cmd/`
+gets the packaged `mc.neo`, the sprite bank `graphics.gfx`, and a short
+README.txt — zipped to `dist/msl-cmd.zip`. This is the publish step, not
+part of a normal build: `dist/` is committed, so rebuild it only when
+publishing a release and commit the refreshed folder and zip.
 
 then:
 

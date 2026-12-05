@@ -39,6 +39,11 @@ not part of the build.
 - Generated artefacts (`*.nee`, `*.neo`, `*.map`, `*.o`, `*.s`,
   `memory.dump`) are build/run outputs, not sources; never hand-edit
   them.
+- `dist/` is the published release (`dist/msl-cmd/` + `msl-cmd.zip`,
+  committed).  `./build.sh --dist` / `.\build.ps1 -Dist` is the publish
+  step only — run it (and commit the refreshed folder and zip) when
+  publishing a release, not during normal builds; it regenerates the
+  tracked artifacts and dirties the tree otherwise.
 - The sprite bank (`storage/graphics.gfx`) is generated:
   `gfx_src/make_sprites.py` + `makeimg` (the first 14 sprites stay
   byte-stable). The ground-scene art is drawn in `src/render.c` from
