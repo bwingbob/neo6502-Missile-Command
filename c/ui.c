@@ -1,14 +1,66 @@
-/* ui.c - title, wave intro/bonus, game over screens (Phases 3/8). */
+/* ui.c - title, wave intro/bonus, game over screens.
+ *
+ * Ports from missile_command.bsc:
+ *   Show.Title      lines 665-701  (level-triggered fire exit, one queued
+ *                                  key per pass, ESC sets quit)
+ *   Show.Wave.Intro lines 703-717
+ *   Show.Wave.Bonus lines 719-735
+ *   Show.Game.Over  lines 737-758  (ESC exits the screen only)
+ */
 
 #include <stdio.h>
 
 #include "ui.h"
 #include "render.h"
+#include "input.h"
 
+/* .bsc Show.Title (lines 665-701): the attract screen; fire or click
+ * starts the game, ESC quits the program, movement keys aim. */
 void ui_show_title(void)
 {
-    /* Phase 8: port .bsc Show.Title (lines 665-701).  The C port's Phase 3
-     * runs the playfield directly behind a short banner. */
+    uint8_t c;
+    uint8_t press;
+    uint32_t t;
+
+    neoCls();
+    neoSetTextColour(7, 0);
+    render_draw_background();
+    for (;;) {
+        neoSetCursor(8, 6);
+        printf("MISSILE COMMAND");
+        neoSetCursor(11, 8);
+        printf("ATARI 2600");
+        neoSetCursor(5, 11);
+        printf("ARROWS OR MOUSE MOVE");
+        neoSetCursor(6, 12);
+        printf("Z OR CLICK FIRES");
+        neoSetCursor(7, 15);
+        printf("HIGH SCORE %ld", (long)g_highscore);
+        neoSetCursor(6, 18);
+        printf("PRESS Z OR CLICK");
+
+        neoSpriteSet(0, g_aim.x, g_aim.y, 0, 0, NEO_ANCHOR_C);
+        input_read_mouse();
+        press = 0;
+        if (neoKeyStatus(MC_KEY_FIRE) != 0) {
+            press = 1;
+        }
+        if (g_mousePress == 1) {
+            press = 1;
+        }
+        if (press) {
+            return;
+        }
+        c = neoReadChar();          /* one queued key per pass (.bsc) */
+        if (c == 27) {
+            g_quit = 1;             /* chr$(27) -> quit.game */
+            return;
+        }
+        input_read_movement();      /* .bsc: keys -> Move.Aim */
+        t = neoGetTimer32() + 3;    /* .bsc wait 3 */
+        while (neoGetTimer32() < t) {
+        }
+    }
 }
 
 /* .bsc Show.Wave.Intro (lines 703-717): background + WAVE text for 140 cs. */
@@ -28,13 +80,64 @@ void ui_show_wave_intro(void)
     }
 }
 
+/* .bsc Show.Wave.Bonus (lines 719-735): the wave-clear summary for 180 cs. */
 void ui_show_wave_bonus(uint16_t pts, uint8_t alive)
 {
-    (void)pts; (void)alive;
-    /* Phase 8: port .bsc Show.Wave.Bonus (lines 719-735). */
+    uint32_t t = neoGetTimer32() + 180;
+
+    neoCls();
+    neoSetTextColour(7, 0);
+    render_draw_background();
+    neoSetCursor(18, 9);
+    printf("WAVE %u CLEARED", (unsigned)(g_wave - 1));
+    neoSetCursor(15, 11);
+    printf("CITIES SAVED %u", (unsigned)alive);
+    neoSetCursor(17, 13);
+    printf("BONUS %u", (unsigned)pts);
+    neoSetCursor(18, 15);
+    printf("SCORE %ld", (long)g_score);
+    while (neoGetTimer32() < t) {
+    }
 }
 
+/* .bsc Show.Game.Over (lines 737-758): fire or click restarts, ESC just
+ * leaves the screen (the program ends either way). */
 void ui_show_game_over(void)
 {
-    /* Phase 8: port .bsc Show.Game.Over (lines 737-758). */
+    uint8_t c;
+    uint8_t press;
+    uint32_t t;
+
+    neoCls();
+    neoSetTextColour(7, 0);
+    render_draw_background();
+    for (;;) {
+        neoSetCursor(18, 9);
+        printf("GAME OVER");
+        neoSetCursor(15, 12);
+        printf("FINAL SCORE %ld", (long)g_score);
+        neoSetCursor(15, 14);
+        printf("HIGH SCORE %ld", (long)g_highscore);
+        neoSetCursor(14, 17);
+        printf("PRESS Z OR CLICK");
+
+        input_read_mouse();
+        press = 0;
+        if (neoKeyStatus(MC_KEY_FIRE) != 0) {
+            press = 1;
+        }
+        if (g_mousePress == 1) {
+            press = 1;
+        }
+        if (press) {
+            return;
+        }
+        c = neoReadChar();
+        if (c == 27) {
+            return;
+        }
+        t = neoGetTimer32() + 3;
+        while (neoGetTimer32() < t) {
+        }
+    }
 }

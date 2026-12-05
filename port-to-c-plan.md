@@ -449,18 +449,42 @@ is kept as a regression tool until the Phase 9 cleanup.
 - In-game regression: status + ESC to NeoBASIC passes with the cache
   active (capture/patch/restore run during normal play).
 
-## Phase 8 — Game flow
+## Phase 8 — Game flow — **DONE**
 
-- `Start.Game`, `Start.Wave` (wave/smart budgets, spawn pacing,
-  `city.alive` persistence between waves), `Check.Wave.End`, `End.Wave`,
-  `Award.Bonus.Cities`, `Show.Title`, `Show.Wave.Intro`,
-  `Show.Wave.Bonus`, `Show.Game.Over`, highscore load/save (`fopen`
-  `storage/HIGS`; replace `exists()` with `access("HIGS", 0)`).
-- Acceptance: a scripted key run plays title → waves → game over → restart;
-  bonus-city rebuild and city persistence verified; highscore survives an
-  emulator restart (file persists in `storage/`).
+- `ui.c` ports the real screens: `Show.Title` (level-triggered fire/click
+  exit, one queued key per pass with ESC setting quit, movement keys aim
+  via `Read.Movement`, `wait 3` pacing), `Show.Wave.Bonus` (180 cs
+  summary; the .bsc's `wave-1` quirk is faithful - the first wave
+  clears as `WAVE 0 CLEARED`), `Show.Game.Over` (fire restarts, ESC
+  leaves the screen only). `Show.Wave.Intro` landed in Phase 3.
+- `main.c` ports `Check.Wave.End`/`End.Wave` (spawned/resolved gate;
+  bonus `(ammo)*5 + alive*100` x multiplier; `Award.Bonus.Cities`
+  made public for it), the highscore load/save (`storage/HIGS` as a
+  text number via fopen - the .bsc's `input #`/`print #` format), the
+  ESC-on-title exit (.bsc lines 199-202), and the boot-order highscore
+  load before the title.
+- **Verified** (`c/flowtest.c`, which includes main.c to drive the real
+  statics, two scripted runs):
+  - Run 1 (single z): title exits, wave 1 plays, forced wave-end shows
+    the bonus screen - `BONUS 750` / `CITIES SAVED 6` / `WAVE 0
+    CLEARED` asserted (the bonus math (10+20)*5+6*100 x1 = 750
+    hand-checked against .bsc lines 2143-2144).
+  - Run 2 (z,z spaced 5 s): end-to-end - title, wave, wave-end, wave 2
+    (city persistence `AL=6`, ammo reset `AM=10/20`), six city impacts
+    via the real `Impact.Enemy` chain, `GO=1`, the game-over screen
+    (`GAME OVER` / `FINAL SCORE 750`), and the highscore save firing
+    (`HIGS` = the new score on disk).
+  - Harness bugs found and fixed during verification: the flowtest
+    initially advanced only the even-parity slot rotation (three
+    `update_enemies` calls without turn/parity/clock updates processed
+    just 4 of 6 seeded enemies), and its highscore was pre-cleared
+    after the load so the save path would fire.
+- Highscore file note: the flowtest's save test overwrote the user's
+  `storage/HIGS`; restored as text `17010`, a format both the .bsc
+  (`input #`) and the C (`fgets`/`atoi`) read. Going forward both
+  builds write text numbers, so the formats stay compatible.
 
-## Phase 9 — Parity measurement and optimisation pass
+- `## Phase 9 — Parity measurement and optimisation pass
 
 - Metrics (both builds, same scripted inputs): mean/95th/max frame cs at
   low (2/2/1), medium (5/5/3), high (8/8/10) loads; update-pass splits

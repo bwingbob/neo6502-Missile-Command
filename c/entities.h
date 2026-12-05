@@ -82,6 +82,10 @@ void entities_request_redraw(void);
  * chain explosion, wave.resolved. */
 void entities_destroy_enemy(uint8_t n);
 
+/* .bsc Award.Bonus.Cities (lines 2121-2127): spare cities on score
+ * thresholds; used by Destroy.Enemy and End.Wave. */
+void entities_award_bonus_cities(void);
+
 /* Deterministic body of .bsc Spawn.Enemy (lines 1025-1094): fill slot i
  * from (kind, target, tx, x, y) with launch velocity from the wave speed
  * formula.  The rand-driven wrapper (spawn timing, target choice, spawn x)

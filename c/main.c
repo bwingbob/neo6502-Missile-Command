@@ -19,6 +19,7 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "game.h"
 #include "entities.h"
@@ -189,9 +190,71 @@ static void game_start(void)
     game_start_wave();
 }
 
+/* .bsc End.Wave (lines 2137-2151): ammo + saved-cities bonus scaled by
+ * the multiplier, awarded, shown, then the next wave starts. */
+static void game_end_wave(void)
+{
+    uint8_t i;
+    uint8_t alive = 0;
+    uint32_t bonus;
+
+    for (i = 0; i < CITY_COUNT; ++i) {
+        if (g_cityAlive[i]) {
+            alive += 1;
+        }
+    }
+    bonus = (uint32_t)(g_ammoBase + g_ammoReserve) * 5u +
+            (uint32_t)alive * 100u;
+    bonus *= g_multiplier;
+    g_score += (int32_t)bonus;
+    g_statusDirty = 1;
+    entities_award_bonus_cities();
+    ui_show_wave_bonus((uint16_t)bonus, alive);
+    g_wave = (uint8_t)(g_wave + 1);
+    game_start_wave();
+}
+
+/* .bsc lines 155-161: read the saved high score (text number). */
+static void highscore_load(void)
+{
+    FILE *f = fopen("HIGS", "r");
+    char line[16];
+
+    if (f == NULL) {
+        return;
+    }
+    if (fgets(line, sizeof(line), f) != NULL) {
+        g_highscore = (int32_t)atoi(line);
+    }
+    fclose(f);
+}
+
+/* .bsc lines 334-339: save the high score when beaten. */
+static void highscore_save(void)
+{
+    FILE *f;
+
+    if (g_score <= g_highscore) {
+        return;
+    }
+    g_highscore = g_score;
+    f = fopen("HIGS", "w");
+    if (f != NULL) {
+        fprintf(f, "%ld\n", (long)g_highscore);
+        fclose(f);
+    }
+}
+
 static void game_check_wave_end(void)
 {
-    /* Phase 8: port .bsc Check.Wave.End (lines 2129-2136). */
+    uint16_t total = (uint16_t)(g_waveToSpawn + g_smartToSpawn);
+
+    /* .bsc Check.Wave.End (lines 2129-2135). */
+    if (g_waveSpawned >= total) {
+        if (g_waveResolved >= (uint16_t)(total + g_waveSplitSpawned)) {
+            game_end_wave();
+        }
+    }
 }
 
 #ifdef MC_DEBUG
@@ -251,8 +314,10 @@ int main(void)
     neoGetScreenSize(&width, &height);
     printf("Console: %ux%u\n", (unsigned)width, (unsigned)height);
 
-    /* .bsc line 18: gload "graphics.gfx". */
-    render_load_bank();
+    /* .bsc lines 155-161: load the saved high score before the title. */
+    highscore_load();
+
+    render_load_bank();             /* .bsc line 18: gload "graphics.gfx". */
     /* .bsc line 20: mouse.present = havemouse(). */
     g_mousePresent = neoMousePresent();
     /* .bsc line 30: last.move = time() (Move.Aim pacing). */
@@ -263,7 +328,11 @@ int main(void)
     scenery_blit_header_check();
 
     render_init_sprites();          /* .bsc line 197 (aim still 0,0)  */
-    ui_show_title();                /* stub; .bsc Show.Title          */
+    ui_show_title();                /* .bsc Show.Title                */
+    if (g_quit) {
+        /* .bsc lines 200-202: ESC on the title ends the program. */
+        return 0;
+    }
     game_start();                   /* .bsc Start.Game -> Start.Wave  */
 
 #ifdef MC_DEBUG
@@ -440,7 +509,7 @@ int main(void)
     profile_flush();                /* .bsc lines 323-325 */
 #endif
 
-    /* Highscore save arrives in Phase 8 (.bsc lines 334-339). */
-    ui_show_game_over();            /* stub; .bsc Show.Game.Over */
+    highscore_save();               /* .bsc lines 334-339 */
+    ui_show_game_over();            /* .bsc Show.Game.Over */
     return 0;
 }

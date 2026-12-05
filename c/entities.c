@@ -750,7 +750,7 @@ static void clear_enemy_trail(uint8_t n)
 /* ------------------------------------------------------------------ */
 
 /* .bsc Award.Bonus.Cities (lines 2121-2127). */
-static void award_bonus_cities(void)
+void entities_award_bonus_cities(void)
 {
     while (g_score >= (int32_t)g_nextBonusAt) {
         g_spareCities += 1;
@@ -819,7 +819,7 @@ void entities_destroy_enemy(uint8_t n)
         }
         g_score += pts * g_multiplier;
         g_statusDirty = 1;
-        award_bonus_cities();
+        entities_award_bonus_cities();
         entities_create_explosion(g_enemies[n].x, g_enemies[n].y);
         g_waveResolved += 1;
         park_enemy(n);
