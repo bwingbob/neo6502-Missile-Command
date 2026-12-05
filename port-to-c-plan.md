@@ -1062,6 +1062,37 @@ Findings from the rev 3 disassembly and the port changes:
 
 
 
+## Phase 23 - Explosion-slot limit verification - **DONE**
+
+The user asked to verify that the oldest-explosion reuse (when the
+slot limit is hit) uses the CURRENT limit, not an earlier smaller
+value.  Verified with c/limittest.c (throwaway): drive the real
+entities_create_explosion 25 times at distinct positions.
+
+- The limit itself: EXP_SLOTS is 20 (game.h, the arcade value since
+  Phase 12) and g_explosions is declared [EXP_SLOTS]; the reuse scan
+  (entities.c $Create.Explosion block: first-free pass over
+  EXP_SLOTS, then the oldest-order pass over EXP_SLOTS) indexes with
+  the same macro - there is no leftover 10 anywhere (grep: only the
+  macro definition and the declaration/call sites).
+- limittest rows: E=20 (all 20 slots live after filling past the
+  limit); R=1,2,3,4,5 (creates 21-25 reuse slots 0,1,2,3,4 in order -
+  the oldest-order scan walks all 20 slots and picks the true
+  oldest); A=1,1 (reused slots alive again); S=21,20,6 (slot 0
+  carries the 21st creation serial, slot 19 the 20th, slot 5 the
+  6th - the order bookkeeping is monotonic and the reuse picked the
+  genuine minimum).
+- Note: the arcade does NOT reuse-oldest - it overwrites the next
+  round-robin slot unconditionally (next_expl_slot decrements
+  through all 20, $5876-$587e).  The port's oldest-order reuse is
+  the .bsc mechanism kept for Phase 5 parity; behaviourally close
+  (both evict the oldest blast when full) but not identical: the
+  arcade's overwrite can clobber a slot that still has steps left if
+  20 blasts overlap.  Documented; the port's version is strictly
+  gentler (it evicts the smallest serial).
+
+
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

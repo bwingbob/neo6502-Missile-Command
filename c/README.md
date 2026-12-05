@@ -463,6 +463,7 @@ directly). Results that must survive a screen transition are written under
 | `smarttest.c` | Smart sprite head tracking, arcade dodge deviation, no trail. |
 | `targettest.c` | Arcade target selection and the speed table/full-speed rule: spread, solo city, base-only, 3-city cap, double-ups, per-wave velocities. |
 | `expltest.c` | Explosion octagon shape, hollow ring geometry, shrink erase, blast ink. |
+| `limittest.c` | Explosion-slot limit: 20 slots live, oldest-slot reuse walks the full current limit. |
 
 ## Verification
 
