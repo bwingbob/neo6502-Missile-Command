@@ -800,11 +800,14 @@ void entities_create_explosion(int16_t x, int16_t y)
     g_explosions[slot].x = x;
     g_explosions[slot].y = y;
     g_explosions[slot].age = 0;
-    g_explosions[slot].radius = 4;
-    g_explosions[slot].hit = 7;
-    g_explosions[slot].dodge = 14;
-    g_explosions[slot].hit2 = 49;
-    g_explosions[slot].dodge2 = 196;
+    g_explosions[slot].radius = g_expRadiiPx[1];   /* arcade seq radius */
+    g_explosions[slot].hit = 18;    /* collide band r+5 (the .bsc-era 7 is
+                                     * superseded; the radius now carries
+                                     * the size) */
+    g_explosions[slot].dodge = 18;  /* evade diamond: the arcade's 8-peek
+                                     * band at max radius */
+    g_explosions[slot].hit2 = (uint16_t)(18 * 18);
+    g_explosions[slot].dodge2 = (uint16_t)(18 * 18);
     g_explosions[slot].drawn = -1;
     g_explosions[slot].lastTick = (int16_t)g_sim.clock;
     g_expSerial += 1;
@@ -1402,7 +1405,24 @@ void entities_update_enemies(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Explosion rendering/clearing (.bsc Draw/Clear.Explosion.Area/Frame)  */
+/* Explosion radius sequence - ported from the arcade's expl_radii_tbl  */
+/* ($54b7, rev 3): radius 0,0,2,3,4,...,13,13,12,...,1,0, walked once   */
+/* per explosion update ($546f), 28 steps ($1b) per blast.  Every 5th   */
+/* update, so 140 frames = 2.33 s native.  Radii are playfield-scaled   */
+/* x1.2 (our screen vs the arcade's 256x231) so px sizes and times      */
+/* match.                                                               */
+/* ------------------------------------------------------------------ */
+
+#define EXP_SEQ_END 27
+
+const uint8_t g_expRadiiPx[EXP_SEQ_END + 2] = {
+    0, 0, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 16,
+    16, 14, 12, 11, 10, 8, 7, 6, 5, 4, 2, 1, 0, 0, 0
+};
+
+/* The octagon ring band from radius a to b (paint/erase), shared by
+ * the draw and clear paths. */
+void render_explosion_band(int16_t x, int16_t y, int16_t a, int16_t b);
 /* ------------------------------------------------------------------ */
 
 /* .bsc Park.Explosion (line 658). */
@@ -1415,42 +1435,52 @@ static void park_explosion(uint8_t i)
  * drawn ring box; when nothing was drawn, resync exp.drawn instead. */
 static void clear_explosion_frame(uint8_t n)
 {
-    int16_t r = (int16_t)(g_explosions[n].drawn * 4);
-    int16_t x1 = (int16_t)(g_explosions[n].x - r);
-    int16_t x2 = (int16_t)(g_explosions[n].x + r);
-    int16_t y1 = (int16_t)(g_explosions[n].y - r);
-    int16_t y2 = (int16_t)(g_explosions[n].y + r);
-    int16_t st;
+    int16_t x = g_explosions[n].x;
+    int16_t y = g_explosions[n].y;
+    int16_t r = (int16_t)g_explosions[n].drawn;
+    int16_t b = g_expRadiiPx[g_explosions[n].age];
+    int16_t lim = (int16_t)(r + 8);
+    int16_t a = r;
+    int16_t y1;
+    int16_t y2;
+    int16_t x1;
+    int16_t x2;
 
+    /* The shrink band erases the rings; for ages past EXP_SEQ_END the
+     * drawn ring may exceed the table value, so cap the erase band. */
+    if (b > r) {
+        b = r;
+    }
+    if (a > lim) {
+        a = lim;
+    }
+    y1 = (int16_t)(y - lim);
+    y2 = (int16_t)(y + lim);
+    x1 = (int16_t)(x - lim);
+    x2 = (int16_t)(x + lim);
     if (x1 < 0) {
         x1 = 0;
-    }
-    if (x2 > 319) {
-        x2 = 319;
     }
     if (y1 < 0) {
         y1 = 0;
     }
+    if (x2 > 319) {
+        x2 = 319;
+    }
     if (y2 > 239) {
         y2 = 239;
     }
-    if (x1 <= x2 && y1 <= y2) {
-        neoGfxColour(0);
-        neoGfxSolid(1);
-        neoDrawRect(x1, y1, x2, y2);
-        if (y1 < 20) {
-            g_statusDirty = 1;
-        }
-        if (y2 >= 190) {
-            scenery_restore_band(x1, y1, x2, y2);
-        }
-        entities_request_redraw();
-    } else {
-        st = (int16_t)(g_explosions[n].radius / 4);
-        if (st < 1) {
-            st = 1;
-        }
-        g_explosions[n].drawn = st;
+    if (y1 < 20) {
+        g_statusDirty = 1;
+    }
+    if (y2 >= 190) {
+        scenery_restore_band(x1, y1, x2, y2);
+    }
+    entities_request_redraw();
+    {
+        extern void render_explosion_band(int16_t x, int16_t y,
+                                          int16_t a, int16_t b);
+        render_explosion_band(x, y, a, b);
     }
 }
 
@@ -1459,10 +1489,10 @@ static void clear_explosion_frame(uint8_t n)
  * restore the scenery over the union. */
 void entities_clear_explosion_area(uint8_t n)
 {
-    int16_t x1 = (int16_t)(g_explosions[n].x - 20);
-    int16_t x2 = (int16_t)(g_explosions[n].x + 20);
-    int16_t y1 = (int16_t)(g_explosions[n].y - 20);
-    int16_t y2 = (int16_t)(g_explosions[n].y + 20);
+    int16_t x1 = (int16_t)(g_explosions[n].x - 36);
+    int16_t x2 = (int16_t)(g_explosions[n].x + 36);
+    int16_t y1 = (int16_t)(g_explosions[n].y - 36);
+    int16_t y2 = (int16_t)(g_explosions[n].y + 36);
     int16_t t;
 
     if (x1 < 0) {
@@ -1748,18 +1778,26 @@ void entities_update_flyers(void)
 /* Update.Explosions (.bsc lines 2007-2116, default five-parity path)   */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Explosion rendering/clearing (.bsc Draw/Clear.Explosion.Area/Frame)  */
+/* ------------------------------------------------------------------ */
+
 void entities_update_explosions(void)
 {
     uint8_t k;
 
     /* The round-robin branch was opt-in Stage 3 and is not ported; the
-     * .bsc default is this five-parity schedule. */
+     * .bsc default is this five-parity schedule.  Radius growth follows
+     * the arcade's expl_radii table: the entry index advances once per
+     * explosion update, and the drawn band steps from the previous
+     * table radius to the new one (paint expanding, erase shrinking).
+     * The per-update radii live in g_expRadiiPx (playfield-scaled). */
     for (k = 0; k < 5; ++k) {
         uint8_t n;
         uint8_t i;
         int32_t steps;
-        int32_t r;
-        int16_t stage;
+        uint8_t age;
+        uint8_t before;
 
         if (neoGetTimer32() >= g_sim.end) {
             break;              /* .bsc line 2063: pass deadline         */
@@ -1780,36 +1818,40 @@ void entities_update_explosions(void)
             }
             g_explosions[i].lastTick = (int16_t)g_sim.clock;
 
-            g_explosions[i].age = (uint8_t)(g_explosions[i].age + steps);
-            if (g_explosions[i].age <= 10) {
-                g_explosions[i].radius = (uint8_t)(4 + g_explosions[i].age);
-            } else {
-                r = 14 - ((int32_t)g_explosions[i].age - 10) * 5 / 9;
-                if (r < 1) {
-                    r = 1;
-                }
-                g_explosions[i].radius = (uint8_t)r;
+            /* The arcade advances the radius INDEX once per update
+             * ($546f); the table ends at index $1b, where the slot
+             * expires.  Catch-up re-plays the sequence per tick. */
+            before = g_explosions[i].age;
+            age = g_explosions[i].age;
+            if (age > EXP_SEQ_END) {
+                age = EXP_SEQ_END;
             }
+            while (steps > 0 && age < EXP_SEQ_END) {
+                int32_t r;
 
-            r = g_explosions[i].radius + 3;
-            g_explosions[i].hit = (uint8_t)r;
-            g_explosions[i].hit2 = (uint16_t)(r * r);
-            r = g_explosions[i].radius + 10;
-            g_explosions[i].dodge = (uint8_t)r;
-            g_explosions[i].dodge2 = (uint16_t)(r * r);
+                age += 1;
+                r = g_expRadiiPx[age] + 3;
+                g_explosions[i].hit = (uint8_t)r;
+                g_explosions[i].hit2 = (uint16_t)(r * r);
+                r = g_expRadiiPx[age] + 10;
+                g_explosions[i].dodge = (uint8_t)r;
+                g_explosions[i].dodge2 = (uint16_t)(r * r);
+                steps -= 1;
+            }
+            g_explosions[i].age = age;
+            g_explosions[i].radius = g_expRadiiPx[age];
 
-            if (g_explosions[i].age > 36) {
+            if (age >= EXP_SEQ_END) {
                 g_explosions[i].alive = 0;
                 g_expActive -= 1;
                 entities_clear_explosion_area(i);
                 park_explosion(i);
             } else {
-                stage = (int16_t)(g_explosions[i].radius / 4);
-                if (stage < 1) {
-                    stage = 1;
-                }
-                if (stage != g_explosions[i].drawn) {
-                    if (stage < g_explosions[i].drawn) {
+                int16_t drawn = (int16_t)g_expRadiiPx[before];
+                int16_t now = (int16_t)g_expRadiiPx[age];
+
+                if (drawn != now) {
+                    if (now < drawn) {
                         clear_explosion_frame(i);
                     } else {
                         render_draw_explosion(i);

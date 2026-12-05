@@ -65,6 +65,8 @@ typedef struct {
 extern Enemy      g_enemies[MAX_ENEMIES];
 extern Abm        g_abms[ABM_SLOTS];
 extern Explosion  g_explosions[EXP_SLOTS];
+extern const uint8_t g_expRadiiPx[29];   /* arcade radius sequence, x1.2 */
+#define EXP_SEQ_END 27                  /* last walked index ($1b) */
 
 /* Update passes (Phase 5 fills these; .bsc Update.Explosions/ABMs/Enemies). */
 void entities_update_explosions(void);

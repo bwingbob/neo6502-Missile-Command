@@ -990,6 +990,65 @@ game match.  Findings and changes:
 
 
 
+## Phase 17 - Arcade explosions (playtest follow-up) - **DONE**
+
+The user asked to verify the explosion size, expansion rate and
+lifetime against the original arcade code and make the port match.
+Findings from the rev 3 disassembly and the port changes:
+
+- **Size**: the arcade's expl_radii_tbl ($54b7) is 0,0,2,3,4,...,13,
+  13,12,...,1,0 - a maximum radius of 13 native px, walked by the
+  per-slot radius index (CreateExplosion starts the ABM sequence at 0;
+  the radius carries the ABM/ICBM flag bit for expiry).  The .bsc-era
+  formula grew radius 4 to 56 (4/turn then shrink) - 4x the arcade's
+  size.
+- **Expansion rate**: the index advances ONCE per explosion update
+  ($546f), and explosions update one set of 4 (of 20) per frame
+  ($5458) - so each blast advances one radius step every 5 frames.
+  The .bsc advanced radius every turn5 slot too, but the larger
+  radii made the blasts much bigger faster.
+- **Lifetime**: 28 steps ($1b) x 5 frames = 140 frames = 2.33 s per
+  blast.  The .bsc was 36 updates = 180 cs = 1.8 s but with much
+  bigger geometry.  The number of slots (20) was already matched
+  (Phase 12).
+- **Shape**: DrawExplosion/DrawOctagon ($5e71-$5ec6) draws a ONE-PIXEL
+  octagonal RING outline per radius step (expanding rings painted in
+  the cycling colour, shrinking rings erased in colour 0), with the
+  arcade's shallow-slope step (ydelta = xdelta+1; xdelta = radius -
+  ydelta*3/8) - the deltas meet around 18/18.  The .bsc drew solid
+  pink boxes (two rects, ink 14).
+- **Collision band**: CheckCollision uses the CURRENT radius ($54d6),
+  not radius+7.  The port's hit/dodge thresholds now carry the
+  geometry: hit = r+5 (a 6-px-thick band keeps the .bsc-era near-miss
+  margin at the larger radius), dodge = r+10 (the smart bomb's 8-peek
+  diamond tops out at 8 px).  Hit/dodge tests (centre distance <=
+  band) are unchanged.
+- **Implementation**: the 28-step radius sequence ported into
+  g_expRadiiPx (x1.2 playfield scale, so 13 native px = 16 of ours;
+  native 2R+1 px diameter ~ 1.2x on our 320x240); update_enemies'...
+  update_explosions walks the age as the SEQUENCE INDEX (catch-up
+  replays per tick, capped at EXP_SEQ_END 27), expiry at the end of
+  the sequence, and the drawn band steps from the previous table
+  radius to the new one via render_explosion_band (paint expanding /
+  erase shrinking, shared with the clear path); render_draw_explosion
+  now draws the arcade octagon ring (the .bsc box shape is retired);
+  entities_clear_explosion_area widened to +-36 for the larger
+  geometry.  Collision thresholds (hit/dodge/hit2/dodge2) are
+  re-seeded per step.
+- **Verified**: exptest's collision kernel rows now show the arcade
+  geometry (radii 0,2,4,8,12,16,20,24; kill rows at the 18-px band;
+  deaths D 13/14/14/15/16 = 2.33 s lifetime at the 60-Hz cadence;
+  radius stays 27 after expiry).  smarttest RB5 is now clean (the
+  smaller blasts no longer reach the old probe point) with the dodge
+  unaffected (ST=-8,0).  enetest/planetest/flowtest/soundtest/
+  targettest and the in-game regression pass; planetest's flyer kill
+  score is now 200 (the smaller blast no longer catches the
+  just-dropped MIRV - documented in the harness).  Bench 19.46
+  cs/cycle (the octagon rings draw fewer API calls than the solid
+  boxes).
+
+
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

@@ -1,7 +1,8 @@
 /*
  * render.c - bitmap rendering for the Missile Command C port.
  *
- * BASIC statement mapping (missile_command.bsc is the source of truth):
+ * Bitmap statement mapping (the .bsc-era statement shapes, plus the
+ * arcade-traced explosion octagon):
  *   rect a,b ink c solid to d,e -> neoGfxColour(c); neoGfxSolid(1); neoDrawRect
  *   line a,b ink c to d,e       -> neoGfxColour(c); neoGfxSolid(0); neoDrawLine
  *   plot ink c to x,y           -> neoGfxColour(c); neoGfxSolid(0); neoDrawPixel
@@ -373,77 +374,92 @@ void render_draw_trail_segment(int16_t xa, int16_t ya,
     }
 }
 
-/* .bsc Draw.Explosion (lines 1610-1645): the pixelated pink blast - a
- * wide short box then a tall narrow box, both ink 14 solid, clipped to
- * the screen. */
+/* Explosion rendering - the arcade's octagonal ring, ported from
+ * DrawExplosion/DrawOctagon ($5e71-$5ec6).  Each explosion draws a
+ * one-pixel ring outline at its current radius; on each update the
+ * outline steps from the previous radius to the new one (expanding
+ * rings painted, shrinking rings erased, exactly as the arcade does
+ * with its cycling colour $80+%PPx00000 vs colour 0).  The octagon is
+ * the arcade's shallow-slope shape (delta steps with xdelta = radius -
+ * ydelta*3/8), not a perfect octagon.
+ *
+ * Radii are playfield-scaled from the arcade table (see entities.c):
+ * native radius R covers 2*R+1 native px, ~1.2x on our screen. */
+
+extern void render_explosion_band(int16_t x, int16_t y, int16_t a,
+                                  int16_t b);
+
+/* One horizontal span of the arcade's octagon outline at the given
+ * radius row.  Matches DrawOctagon: starting from (radius, 0),
+ * ydelta = xdelta+1 and xdelta = radius - ydelta*3/8 each step; the
+ * deltas are transposed after each row, so the outline is generated in
+ * the first two octants and mirrored to all eight (DrawFourPix). */
+static void expl_octagon(int16_t x, int16_t y, int16_t radius)
+{
+    int16_t dx = radius;
+    int16_t dy = 0;
+
+    for (;;) {
+        /* first quadrant pair + the mirrored three (DrawFourPix) */
+        neoDrawPixel((int16_t)(x + dx), (int16_t)(y + dy));
+        neoDrawPixel((int16_t)(x - dx), (int16_t)(y + dy));
+        neoDrawPixel((int16_t)(x + dx), (int16_t)(y - dy));
+        neoDrawPixel((int16_t)(x - dx), (int16_t)(y - dy));
+        /* transposed axes (the second DrawFourPix) */
+        neoDrawPixel((int16_t)(x + dy), (int16_t)(y + dx));
+        neoDrawPixel((int16_t)(x - dy), (int16_t)(y + dx));
+        neoDrawPixel((int16_t)(x + dy), (int16_t)(y - dx));
+        neoDrawPixel((int16_t)(x - dy), (int16_t)(y - dx));
+        /* step: ydelta = xdelta + 1; xdelta = radius - ydelta*3/8 */
+        dy = (int16_t)(dx + 1);
+        dx = (int16_t)(radius - dy * 3 / 8);
+        if (dx < dy) {
+            break;              /* the deltas have met */
+        }
+    }
+}
+
+/* Draw the ring band from radius a to radius b: paint when expanding
+ * (b > a), erase when shrinking.  Mirrors DrawExplosion's two loops.
+ * Shared with entities.c's shrink path. */
+void render_explosion_band(int16_t x, int16_t y, int16_t a, int16_t b)
+{
+    if (a == b) {
+        return;
+    }
+    if (b > a) {
+        neoGfxColour(2);
+        neoGfxSolid(0);
+        while (a < b) {
+            a += 1;
+            expl_octagon(x, y, a);
+        }
+    } else {
+        neoGfxColour(0);
+        neoGfxSolid(0);
+        while (a > b) {
+            expl_octagon(x, y, a);
+            a -= 1;
+        }
+    }
+}
+
+/* .bsc Draw.Explosion shape retired: the arcade draws an octagonal
+ * ring outline (expanding painted, shrinking erased), not the .bsc's
+ * solid pink boxes. */
 void render_draw_explosion(uint8_t n)
 {
-    int16_t stage = (int16_t)(g_explosions[n].radius / 4);
-    int16_t r;
-    int16_t h;
-    int16_t w;
-    int16_t x;
-    int16_t y;
-    int16_t x1;
-    int16_t y1;
-    int16_t x2;
-    int16_t y2;
+    int16_t x = g_explosions[n].x;
+    int16_t y = g_explosions[n].y;
+    int16_t before = (int16_t)g_expRadiiPx[g_explosions[n].age];
+    int16_t after = (int16_t)g_expRadiiPx[g_explosions[n].age + 1];
 
-    if (stage < 1) {
-        stage = 1;
-    }
-    r = (int16_t)(stage * 4);
-    h = (int16_t)(r / 2);
-    w = (int16_t)(r * 3 / 4);
-    x = g_explosions[n].x;
-    y = g_explosions[n].y;
-
-    if (y - r < 20 && y + r >= 0 && x - r <= 319 && x + r >= 0) {
+    if (y - after < 20 && y + after >= 0 && x - after <= 319 &&
+        x + after >= 0) {
         g_statusDirty = 1;
     }
-    x1 = (int16_t)(x - r);
-    x2 = (int16_t)(x + r);
-    y1 = (int16_t)(y - h);
-    y2 = (int16_t)(y + h);
-    if (x1 < 0) {
-        x1 = 0;
-    }
-    if (y1 < 0) {
-        y1 = 0;
-    }
-    if (x2 > 319) {
-        x2 = 319;
-    }
-    if (y2 > 239) {
-        y2 = 239;
-    }
-    if (x1 <= x2 && y1 <= y2) {
-        neoGfxColour(14);
-        neoGfxSolid(1);
-        neoDrawRect(x1, y1, x2, y2);
-    }
-    x1 = (int16_t)(x - w);
-    x2 = (int16_t)(x + w);
-    y1 = (int16_t)(y - r);
-    y2 = (int16_t)(y + r);
-    if (x1 < 0) {
-        x1 = 0;
-    }
-    if (y1 < 0) {
-        y1 = 0;
-    }
-    if (x2 > 319) {
-        x2 = 319;
-    }
-    if (y2 > 239) {
-        y2 = 239;
-    }
-    if (x1 <= x2 && y1 <= y2) {
-        neoGfxColour(14);
-        neoGfxSolid(1);
-        neoDrawRect(x1, y1, x2, y2);
-    }
-    g_explosions[n].drawn = stage;
+    render_explosion_band(x, y, before, after);
+    g_explosions[n].drawn = (int16_t)after;
 }
 
 /* .bsc Draw.Enemy.Trail (lines 1798-1817): the full polyline from the

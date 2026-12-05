@@ -203,7 +203,10 @@ the arcade ROM):
   everything moves at 1 px per frame until the wave ends (arcade
   `CheckWaveDone` $5a1e).
 - ABMs pass through incoming missiles and explode at the position targeted
-  when fired; the explosions destroy nearby enemies.
+  when fired; the explosions destroy nearby enemies. Blasts are the arcade's
+  octagonal rings: 28 radius steps (0→13→0 native, playfield-scaled to 16),
+  one step every 5 frames (each of the 20 slots updates one set of 4 per
+  frame), so a blast lives ~2.33 s and kills inside its current radius band.
 - Ballistic missiles score 25; cruise and smart missiles score 125. Unused ABMs
   score 5 and surviving cities score 100 at wave end, all multiplied by the
   wave multiplier.
@@ -324,6 +327,18 @@ Smart missiles are drawn as the arcade's magenta downward half-diamond
 **sprite** with **no trail line**. The `.bsc` optimisation drew a plain line.
 The old `.bsc` kind-2 trajectories in `eneref.bsc` are therefore superseded;
 its kind-0/1 sections remain valid parity references.
+
+### Explosions (behaviour change)
+
+The arcade draws each blast as a one-pixel octagonal ring outline that
+expands to radius 13 native px and collapses, walking its 28-entry radius
+table one step per explosion update (a set of 4 of the 20 slots updates
+per frame, so one step every 5 frames → a blast lasts ~2.33 s). Rings
+paint while expanding and erase while shrinking; the collision band is
+the current radius (the port keeps a small margin: hit = r+5). The .bsc
+drew solid pink boxes growing to 56 px and expiring after 36 updates —
+superseded. Collisions still test centre distances against the band, so
+kills and the smart-bomb evade behave as before, at the arcade's size.
 
 ### Game-over replay (new)
 
