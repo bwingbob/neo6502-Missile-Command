@@ -305,6 +305,40 @@ is kept as a regression tool until the Phase 9 cleanup.
   (Start.Wave normally does it); cc65 `unsigned int` is 16-bit so
   `1u << 30` had to become `1UL << 30`.
 
+## Phase 5b — Explosions — **DONE**
+
+- `entities.c` ports `Update.Explosions` (the .bsc default five-parity
+  schedule: 5 slots/frame via turn5/parity over all 10 slots, steps clamp
+  1..4, radius growth `4+age` then `14-(age-10)*5\9` floor-clamped, hit/
+  dodge thresholds `radius+3` / `radius+10` squared, death at age > 36
+  with `Clear.Explosion.Area` + `Park.Explosion`, staged
+  draw/clear-frame updates, the `base.hit.timer` countdown), the real
+  `Clear.Explosion.Area` (20-box then the ABM-trail union for `hast`
+  blasts, scenery restore, redraw request), `Clear.Explosion.Frame`
+  (verbatim, including the stale-`drawn` shrink semantics: the rect
+  branch does not resync `exp.drawn`), `Explosion.Hit.Enemies` (X-range
+  reject then squared distance; the ground-level skip with the benchmark
+  bypass left unported), and a `Destroy.Enemy` stub (alive flag +
+  `enemy.n`; full side effects incl. the chain explosion are 5c, and the
+  parity oracle stubs identically). The round-robin branch was opt-in
+  Stage 3 and is not ported.
+- `render.c` ports the pixelated `Draw.Explosion` (two ink-14 solid
+  boxes, wide-short then tall-narrow, screen-clipped, `status.dirty`
+  when the band reaches the status rows, `drawn = stage`).
+- **Parity**: `c/exptest.c` (3 explosions incl. a ground-level one and a
+  right-edge clip case; 7 enemies with two exact-boundary `d2 == h2`
+  cases and one inside the skip radius) vs `expref.bsc`. **Zero diff
+  lines** across 24 frames: ages/radii/drawn-staleness/alive at every
+  even frame, the kill set (f2: 0,1,3; f4: 4,6 - both exact boundaries),
+  death frames on the odd/even slot cadence (19/20), and active counts.
+  Oracle-side fixes recorded: the five-parity schedule indexes all 10
+  slots (`dim(9)`, not 3), BASIC `true` prints as -1, and the oracle
+  needed `.bsc`'s `Park.Explosion` on death - the C side needed nothing.
+- Regression: default build smoke (status text + ESC to NeoBASIC)
+  passes; `build.sh` now exports `CC65_INC`/`CA65_INC` when cl65 comes
+  from a PREFIX-installed tree (~/cc65), which had broken the default
+  build at the ca65 macpack stage.
+
 ## Phase 6 — Rendering and trails
 
 - Port `Draw.Trail.Segment`, `Draw.Enemy.Trail`, `Clear.Enemy.Trail`

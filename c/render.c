@@ -16,6 +16,7 @@
 
 #include "render.h"
 #include "scenery.h"
+#include "entities.h"
 
 /* ------------------------------------------------------------------ */
 /* Graphics bank (.bsc line 18: gload "graphics.gfx")                   */
@@ -334,10 +335,77 @@ void render_draw_trail_segment(int16_t xa, int16_t ya,
     }
 }
 
-/* .bsc Draw.Explosion (lines 1610-1647) - the pixelated renderer; Phase 5b. */
+/* .bsc Draw.Explosion (lines 1610-1645): the pixelated pink blast - a
+ * wide short box then a tall narrow box, both ink 14 solid, clipped to
+ * the screen. */
 void render_draw_explosion(uint8_t n)
 {
-    (void)n;
+    int16_t stage = (int16_t)(g_explosions[n].radius / 4);
+    int16_t r;
+    int16_t h;
+    int16_t w;
+    int16_t x;
+    int16_t y;
+    int16_t x1;
+    int16_t y1;
+    int16_t x2;
+    int16_t y2;
+
+    if (stage < 1) {
+        stage = 1;
+    }
+    r = (int16_t)(stage * 4);
+    h = (int16_t)(r / 2);
+    w = (int16_t)(r * 3 / 4);
+    x = g_explosions[n].x;
+    y = g_explosions[n].y;
+
+    if (y - r < 20 && y + r >= 0 && x - r <= 319 && x + r >= 0) {
+        g_statusDirty = 1;
+    }
+    x1 = (int16_t)(x - r);
+    x2 = (int16_t)(x + r);
+    y1 = (int16_t)(y - h);
+    y2 = (int16_t)(y + h);
+    if (x1 < 0) {
+        x1 = 0;
+    }
+    if (y1 < 0) {
+        y1 = 0;
+    }
+    if (x2 > 319) {
+        x2 = 319;
+    }
+    if (y2 > 239) {
+        y2 = 239;
+    }
+    if (x1 <= x2 && y1 <= y2) {
+        neoGfxColour(14);
+        neoGfxSolid(1);
+        neoDrawRect(x1, y1, x2, y2);
+    }
+    x1 = (int16_t)(x - w);
+    x2 = (int16_t)(x + w);
+    y1 = (int16_t)(y - r);
+    y2 = (int16_t)(y + r);
+    if (x1 < 0) {
+        x1 = 0;
+    }
+    if (y1 < 0) {
+        y1 = 0;
+    }
+    if (x2 > 319) {
+        x2 = 319;
+    }
+    if (y2 > 239) {
+        y2 = 239;
+    }
+    if (x1 <= x2 && y1 <= y2) {
+        neoGfxColour(14);
+        neoGfxSolid(1);
+        neoDrawRect(x1, y1, x2, y2);
+    }
+    g_explosions[n].drawn = stage;
 }
 
 void render_redraw_dynamic(void)

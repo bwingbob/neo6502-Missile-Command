@@ -14,5 +14,6 @@ storage/HIGS
 # C port runtime profile output (c/MC_PROFILE builds)
 storage/PROFILE.DAT
 
-# Phase 5a parity oracle tokenised output
+# Phase 5 parity oracle tokenised outputs
 abmref.bas
+expref.bas

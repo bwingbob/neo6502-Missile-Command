@@ -431,13 +431,262 @@ void entities_create_explosion(int16_t x, int16_t y)
     render_draw_explosion(slot);
 }
 
-/* Phase 5b fills these passes (.bsc Update.Explosions / Update.Enemies)
- * and the explosion renderer/clearing below. */
-void entities_update_explosions(void) { }
+/* Phase 5c fills entities_update_enemies (.bsc Update.Enemies). */
 void entities_update_enemies(void)    { }
 
-/* .bsc Clear.Explosion.Area (lines 1920-1953) - Phase 5b. */
+/* ------------------------------------------------------------------ */
+/* Explosion rendering/clearing (.bsc Draw/Clear.Explosion.Area/Frame)  */
+/* ------------------------------------------------------------------ */
+
+/* .bsc Park.Explosion (line 658). */
+static void park_explosion(uint8_t i)
+{
+    g_explosions[i].drawn = -1;
+}
+
+/* .bsc Clear.Explosion.Frame (lines 1954-1974): erase the previously
+ * drawn ring box; when nothing was drawn, resync exp.drawn instead. */
+static void clear_explosion_frame(uint8_t n)
+{
+    int16_t r = (int16_t)(g_explosions[n].drawn * 4);
+    int16_t x1 = (int16_t)(g_explosions[n].x - r);
+    int16_t x2 = (int16_t)(g_explosions[n].x + r);
+    int16_t y1 = (int16_t)(g_explosions[n].y - r);
+    int16_t y2 = (int16_t)(g_explosions[n].y + r);
+    int16_t st;
+
+    if (x1 < 0) {
+        x1 = 0;
+    }
+    if (x2 > 319) {
+        x2 = 319;
+    }
+    if (y1 < 0) {
+        y1 = 0;
+    }
+    if (y2 > 239) {
+        y2 = 239;
+    }
+    if (x1 <= x2 && y1 <= y2) {
+        neoGfxColour(0);
+        neoGfxSolid(1);
+        neoDrawRect(x1, y1, x2, y2);
+        if (y1 < 20) {
+            g_statusDirty = 1;
+        }
+        if (y2 >= 190) {
+            scenery_restore_band(x1, y1, x2, y2);
+        }
+        entities_request_redraw();
+    } else {
+        st = (int16_t)(g_explosions[n].radius / 4);
+        if (st < 1) {
+            st = 1;
+        }
+        g_explosions[n].drawn = st;
+    }
+}
+
+/* .bsc Clear.Explosion.Area (lines 1920-1952): erase the blast box, then
+ * widen it to cover the ABM flight trail when this blast ended one, and
+ * restore the scenery over the union. */
 void entities_clear_explosion_area(uint8_t n)
 {
-    (void)n;
+    int16_t x1 = (int16_t)(g_explosions[n].x - 20);
+    int16_t x2 = (int16_t)(g_explosions[n].x + 20);
+    int16_t y1 = (int16_t)(g_explosions[n].y - 20);
+    int16_t y2 = (int16_t)(g_explosions[n].y + 20);
+    int16_t t;
+
+    if (x1 < 0) {
+        x1 = 0;
+    }
+    if (x2 > 319) {
+        x2 = 319;
+    }
+    if (y1 < 0) {
+        y1 = 0;
+    }
+    if (y2 > 239) {
+        y2 = 239;
+    }
+
+    neoGfxColour(0);
+    neoGfxSolid(1);
+    neoDrawRect(x1, y1, x2, y2);
+    if (y1 < 20) {
+        g_statusDirty = 1;
+    }
+    if (g_explosions[n].hadTarget) {
+        t = 160;
+        if (t < x1) {
+            x1 = t;
+        }
+        if (t > x2) {
+            x2 = t;
+        }
+        t = g_explosions[n].tx;
+        if (t < x1) {
+            x1 = t;
+        }
+        if (t > x2) {
+            x2 = t;
+        }
+        t = 196;
+        if (t < y1) {
+            y1 = t;
+        }
+        if (t > y2) {
+            y2 = t;
+        }
+        t = g_explosions[n].ty;
+        if (t < y1) {
+            y1 = t;
+        }
+        if (t > y2) {
+            y2 = t;
+        }
+    }
+    scenery_restore_band(x1, y1, x2, y2);
+    entities_request_redraw();
+}
+
+/* ------------------------------------------------------------------ */
+/* Explosion-centric collision (.bsc Explosion.Hit.Enemies, 1980-2005)  */
+/* ------------------------------------------------------------------ */
+
+/* Ground-level explosions (city/base impacts) cannot hit anything; the
+ * benchmark bypass in .bsc is not ported. */
+static void explosion_hit_enemies(uint8_t j)
+{
+    uint8_t e;
+    uint8_t skip = 0;
+    int32_t dx;
+    int32_t dy;
+    int32_t d2;
+    int16_t h;
+    uint16_t h2;
+    int16_t ex;
+    int16_t ey;
+
+    if (g_explosions[j].y >= GROUND_Y - 6) {
+        skip = 1;
+    }
+    if (skip == 0) {
+        h = (int16_t)g_explosions[j].hit;
+        h2 = g_explosions[j].hit2;
+        ex = g_explosions[j].x;
+        ey = g_explosions[j].y;
+        for (e = 0; e < MAX_ENEMIES; ++e) {
+            if (g_enemies[e].alive) {
+                dx = (int32_t)g_enemies[e].x - ex;
+                if (dx >= -h && dx <= h) {
+                    dy = (int32_t)g_enemies[e].y - ey;
+                    d2 = dx * dx + dy * dy;
+                    if (d2 <= (int32_t)h2) {
+                        entities_destroy_enemy(e);
+                        if (g_mousePresent) {
+                            input_read_mouse();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Update.Explosions (.bsc lines 2007-2116, default five-parity path)   */
+/* ------------------------------------------------------------------ */
+
+void entities_update_explosions(void)
+{
+    uint8_t k;
+
+    /* The round-robin branch was opt-in Stage 3 and is not ported; the
+     * .bsc default is this five-parity schedule. */
+    for (k = 0; k < 5; ++k) {
+        uint8_t n;
+        uint8_t i;
+        int32_t steps;
+        int32_t r;
+        int16_t stage;
+
+        if (neoGetTimer32() >= g_sim.end) {
+            break;              /* .bsc line 2063: pass deadline         */
+        }
+        n = (uint8_t)(k + g_sim.turn5);
+        if (n > 4) {
+            n = (uint8_t)(n - 5);
+        }
+        i = (uint8_t)(n * 2 + g_sim.parity);
+
+        if (g_explosions[i].alive) {
+            steps = (int32_t)g_sim.clock - g_explosions[i].lastTick;
+            if (steps < 1) {
+                steps = 1;
+            }
+            if (steps > 4) {
+                steps = 4;
+            }
+            g_explosions[i].lastTick = (int16_t)g_sim.clock;
+
+            g_explosions[i].age = (uint8_t)(g_explosions[i].age + steps);
+            if (g_explosions[i].age <= 10) {
+                g_explosions[i].radius = (uint8_t)(4 + g_explosions[i].age);
+            } else {
+                r = 14 - ((int32_t)g_explosions[i].age - 10) * 5 / 9;
+                if (r < 1) {
+                    r = 1;
+                }
+                g_explosions[i].radius = (uint8_t)r;
+            }
+
+            r = g_explosions[i].radius + 3;
+            g_explosions[i].hit = (uint8_t)r;
+            g_explosions[i].hit2 = (uint16_t)(r * r);
+            r = g_explosions[i].radius + 10;
+            g_explosions[i].dodge = (uint8_t)r;
+            g_explosions[i].dodge2 = (uint16_t)(r * r);
+
+            if (g_explosions[i].age > 36) {
+                g_explosions[i].alive = 0;
+                g_expActive -= 1;
+                entities_clear_explosion_area(i);
+                park_explosion(i);
+            } else {
+                stage = (int16_t)(g_explosions[i].radius / 4);
+                if (stage < 1) {
+                    stage = 1;
+                }
+                if (stage != g_explosions[i].drawn) {
+                    if (stage < g_explosions[i].drawn) {
+                        clear_explosion_frame(i);
+                    } else {
+                        render_draw_explosion(i);
+                    }
+                }
+                explosion_hit_enemies(i);
+            }
+        }
+    }
+
+    if (g_baseHitTimer > 0) {
+        g_baseHitTimer -= 1;
+        if (g_baseHitTimer == 0) {
+            render_draw_base(0);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Destroy.Enemy (.bsc lines 1368-1386) - stub until 5c                 */
+/* ------------------------------------------------------------------ */
+
+void entities_destroy_enemy(uint8_t n)
+{
+    if (g_enemies[n].alive) {
+        g_enemies[n].alive = 0;
+        g_enemyN -= 1;
+    }
 }

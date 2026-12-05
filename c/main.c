@@ -243,7 +243,7 @@ int main(void)
     neoSetTextColour(7, 0);
 
     printf("Missile Command C port\n");
-    printf("phase 4: input and fire\n");
+    printf("phase 5: simulation core\n");
     printf("\n");
     neoGetVersion(&major, &minor, &patch);
     printf("Firmware API: %u.%u.%u\n", (unsigned)major, (unsigned)minor,

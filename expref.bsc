@@ -1,0 +1,153 @@
+'
+' expref.bsc - explosion arithmetic oracle for the C port (scratch tool).
+'
+' Mirrors Create.Explosion state, the Update.Explosions five-parity
+' schedule, the radius/threshold formulas, the pixelated draw staging,
+' the ground-level collision skip, and Explosion.Hit.Enemies so the C
+' kernel (c/exptest.c) can be compared line by line.  Destroy.Enemy is
+' stubbed to the alive flag in both (the full side effects land in 5c).
+' Console layout matches the C harness exactly.
+'
+dim ea(9),er(9),el(9),ed(9),eh(9),eh2(9),edg(9),edg2(9),elst(9),ex(9),ey(9)
+dim exx(9),eyy(9)
+dim ea7(7),eal(7)
+dim was(7),wase(2)
+al$ = ""
+ki$ = ""
+de$ = ""
+' seeds (Create.Explosion state at clock 0)
+ex(0) = 160: ey(0) = 100
+ex(1) = 30: ey(1) = 210
+ex(2) = 290: ey(2) = 40
+for i = 0 to 2
+    ea(i) = 0
+    er(i) = 4
+    eh(i) = 7
+    eh2(i) = 49
+    edg(i) = 14
+    edg2(i) = 196
+    el(i) = true
+    ed(i) = -1
+    elst(i) = 0
+    cursor 0,i
+    print "X";i;" ";ex(i);",";ey(i)
+next
+' enemy seeds
+exx(0) = 152: eyy(0) = 100
+exx(1) = 160: eyy(1) = 110
+exx(2) = 200: eyy(2) = 100
+exx(3) = 160: eyy(3) = 90
+exx(4) = 146: eyy(4) = 100
+exx(5) = 35: eyy(5) = 210
+exx(6) = 145: eyy(6) = 100
+for i = 0 to 6
+    eal(i) = true
+    cursor 0,3+i
+    print "E";i;" ";exx(i);",";eyy(i)
+next
+parity = 0
+turn5 = 0
+clockv = 0
+for f = 1 to 24
+    parity = parity^1
+    turn5 = turn5+1
+    if turn5 > 4 then turn5 = 0
+    clockv = clockv+4
+    for k = 0 to 4
+        n = k+turn5
+        if n > 4 then n = n-5
+        i = n*2+parity
+        if el(i)
+            steps = clockv-elst(i)
+            if steps < 1 then steps = 1
+            if steps > 4 then steps = 4
+            elst(i) = clockv
+            ea(i) = ea(i)+steps
+            if ea(i) <= 10
+                er(i) = 4+ea(i)
+            else
+                er(i) = 14-(ea(i)-10)*5\9
+                if er(i) < 1 then er(i) = 1
+            endif
+            r = er(i)+3
+            eh(i) = r
+            eh2(i) = r*r
+            r = er(i)+10
+            edg(i) = r
+            edg2(i) = r*r
+            if ea(i) > 36
+                el(i) = false
+                ed(i) = -1
+            else
+                stage = er(i)\4
+                if stage < 1 then stage = 1
+                ' Mirror .bsc exactly: on growth Draw.Explosion sets
+                ' exp.drawn = stage; on shrink Clear.Explosion.Frame's
+                ' rect branch leaves exp.drawn stale.
+                if stage <> ed(i)
+                    if stage < ed(i)
+                        ' cleared; drawn stays stale
+                    else
+                        ed(i) = stage
+                    endif
+                endif
+                ' collision: skip ground-level explosions
+                if ey(i) < 200
+                    h = eh(i)
+                    h2 = eh2(i)
+                    for e = 0 to 6
+                        if eal(e)
+                            dx = exx(e)-ex(i)
+                            if (dx >= -h) & (dx <= h)
+                                dy = eyy(e)-ey(i)
+                                d2 = dx*dx+dy*dy
+                                if d2 <= h2 then eal(e) = false
+                            endif
+                        endif
+                    next
+                endif
+            endif
+        endif
+    next
+    for e = 0 to 6
+        if eal(e) = false
+            if was(e) = true then ki$ = ki$+" "+str$(f)+":"+str$(e)
+            was(e) = false
+        else
+            was(e) = true
+        endif
+    next
+    for i = 0 to 2
+        if el(i) = false
+            if wase(i) = true then de$ = de$+" "+str$(f)+":"+str$(i)
+            wase(i) = false
+        else
+            wase(i) = true
+        endif
+    next
+    if f\2*2 = f
+        row = 8+f\2
+        av0 = 0
+        if el(0) then av0 = 1
+        av1 = 0
+        if el(1) then av1 = 1
+        av2 = 0
+        if el(2) then av2 = 1
+        cursor 0,row
+        print "C";f;" ";ea(0);",";er(0);",";ed(0);",";av0;" ";ea(1);",";er(1);",";ed(1);",";av1;" ";ea(2);",";er(2);",";ed(2);",";av2
+    endif
+next
+cursor 0,21
+print "K";ki$
+cursor 0,22
+print "D";de$
+ac = 0
+for i = 0 to 2
+    if el(i) then ac = ac+1
+next
+cursor 0,23
+print "ACTIVE ";ac
+cursor 0,24
+print "DONE"
+while true
+wend

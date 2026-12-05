@@ -104,6 +104,15 @@ if [[ -z "$CL65BIN" ]]; then
     exit 1
 fi
 
+# A PREFIX-installed cc65 (e.g. ~/cc65/bin/cl65 with
+# ~/cc65/share/cc65/{include,asminc}) needs the include env vars; the
+# binaries do not auto-detect this layout.
+CL65DIR="$(dirname -- "$(dirname -- "$CL65BIN")")"
+if [[ -d "$CL65DIR/share/cc65/include" ]]; then
+    export CC65_INC="$CL65DIR/share/cc65/include"
+    export CA65_INC="$CL65DIR/share/cc65/asminc"
+fi
+
 SRC=()
 for s in "${SOURCES[@]}"; do
     SRC+=("$HERE/$s")

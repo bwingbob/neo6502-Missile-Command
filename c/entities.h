@@ -75,8 +75,13 @@ void entities_create_explosion(int16_t x, int16_t y);
 /* .bsc Request.Redraw (lines 1820-1826). */
 void entities_request_redraw(void);
 
+/* .bsc Destroy.Enemy (lines 1368-1386): the 5b parity oracle only needs
+ * the alive flag; the full side effects (zone removal, trail clearing,
+ * score, bonus cities, chain explosion, wave.resolved) land with 5c. */
+void entities_destroy_enemy(uint8_t n);
+
 /* .bsc Clear.Explosion.Area (lines 1920-1953): erase an explosion's painted
- * area and restore scenery.  Phase 5b fills the body. */
+ * area and restore scenery.  Real since 5b. */
 void entities_clear_explosion_area(uint8_t n);
 
 #endif /* ENTITIES_H */
