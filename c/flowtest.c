@@ -6,16 +6,18 @@
  *   forced wave-end (bonus math) -> Show.Wave.Bonus -> wave 2 (city
  *   persistence, ammo reset) -> six city impacts -> game over ->
  *   highscore save (g_highscore pre-cleared so the save fires) ->
- *   Show.Game.Over (exits on the second injected Z, now the REPLAY
- *   action) -> replay via the real game_start -> final rows.
+ *   Show.Game.Over answered Y (the injected y) -> replay via the real
+ *   game_start -> a second forced game over answered N -> quit path ->
+ *   final rows.
  *
- * Deterministic rows (printed after the replay so they survive the
+ * Deterministic rows (printed after the answers so they survive the
  * screens; the playfield status owns rows 0-1):
  *   row 6  HI=<boot high score> B=<bonus> AL=<cities saved>
  *   row 7  W=<wave> SC=<score> AM=<a>/<r> GO=<game over>   (pre-replay)
  *   row 8  GO-SCREEN          (Show.Game.Over returned)
  *   row 9  RP=<replay> W=<wave> SC=<score> AM=<a>/<r> AL=<cities> (post)
- *   row 10 DONE
+ *   row 10 QN=<second answer> GO2=<second game over>
+ *   row 11 DONE
  */
 
 #include <stdio.h>
@@ -32,6 +34,37 @@
 #include "main.c"
 #undef main
 
+/* Force game over: six enemies impact all six cities (the harness's
+ * "lose everything" shortcut; callable twice - game_start rebuilds). */
+static void force_city_losses(void)
+{
+    uint8_t i;
+
+    for (i = 0; i < CITY_COUNT; ++i) {
+        g_enemies[i].alive = 1;
+        g_enemies[i].kind = 0;
+        g_enemies[i].target = i;
+        g_enemies[i].x = g_cityX[i];
+        g_enemies[i].y = GROUND_Y + 2;
+        g_enemies[i].sx = g_enemies[i].x;
+        g_enemies[i].sy = g_enemies[i].y;
+        g_enemies[i].vtxN = 0;
+        g_enemies[i].lastTick = g_sim.clock;
+    }
+    g_enemyN = CITY_COUNT;
+    g_waveResolved = 0;
+    g_sim.end = 0x7FFFFFFFu;
+    entities_update_enemies();      /* 4 of the 6 slots this frame */
+    g_sim.parity ^= 1;
+    g_sim.turn = (uint8_t)((g_sim.turn + 1) & 3);
+    g_sim.clock += 4;
+    entities_update_enemies();      /* the remaining 2 */
+    g_sim.parity ^= 1;
+    g_sim.turn = (uint8_t)((g_sim.turn + 1) & 3);
+    g_sim.clock += 4;
+    entities_update_enemies();      /* settle */
+}
+
 int main(void)
 {
     uint8_t i;
@@ -43,6 +76,8 @@ int main(void)
     uint8_t amb2;
     uint8_t amr2;
     uint8_t go;
+    uint8_t go2;
+    uint8_t quit;
     uint8_t replay;
     uint8_t alive2;
 
@@ -86,29 +121,7 @@ int main(void)
     amr2 = g_ammoReserve;
 
     /* Force game over: six enemies impact all six cities. */
-    for (i = 0; i < CITY_COUNT; ++i) {
-        g_enemies[i].alive = 1;
-        g_enemies[i].kind = 0;
-        g_enemies[i].target = i;
-        g_enemies[i].x = g_cityX[i];
-        g_enemies[i].y = GROUND_Y + 2;
-        g_enemies[i].sx = g_enemies[i].x;
-        g_enemies[i].sy = g_enemies[i].y;
-        g_enemies[i].vtxN = 0;
-        g_enemies[i].lastTick = g_sim.clock;
-    }
-    g_enemyN = CITY_COUNT;
-    g_waveResolved = 0;
-    g_sim.end = 0x7FFFFFFFu;
-    entities_update_enemies();      /* 4 of the 6 slots this frame */
-    g_sim.parity ^= 1;
-    g_sim.turn = (uint8_t)((g_sim.turn + 1) & 3);
-    g_sim.clock += 4;
-    entities_update_enemies();      /* the remaining 2 */
-    g_sim.parity ^= 1;
-    g_sim.turn = (uint8_t)((g_sim.turn + 1) & 3);
-    g_sim.clock += 4;
-    entities_update_enemies();      /* settle */
+    force_city_losses();
     go = g_gameOver;
 
     /* .bsc lines 334-339 inline: save when beaten (throwaway harness).
@@ -121,7 +134,7 @@ int main(void)
         }
     }
 
-    /* Show.Game.Over: the second injected Z is now the REPLAY action. */
+    /* Show.Game.Over answered Y (the injected y): the REPLAY action. */
     replay = ui_show_game_over();
     if (replay) {
         game_start();               /* what main.c does on the replay path */
@@ -133,8 +146,14 @@ int main(void)
         }
     }
 
-    /* Deterministic rows, printed after the replay so they survive the
-     * screens; the replayed playfield status owns rows 0-1. */
+    /* Second round: force game over again and answer N (the injected
+     * n): the quit path.  game_start rebuilt the cities. */
+    force_city_losses();
+    go2 = g_gameOver;
+    quit = ui_show_game_over();
+
+    /* Deterministic rows, printed after the answers so they survive the
+     * screens; the playfield status owns rows 0-1. */
     neoSetCursor(0, 6);
     printf("HI=%ld B=%u AL=%u", (long)hi0, (unsigned)bonus,
            (unsigned)alive);
@@ -148,6 +167,8 @@ int main(void)
            (unsigned)g_wave, (long)g_score, (unsigned)g_ammoBase,
            (unsigned)g_ammoReserve, (unsigned)alive2);
     neoSetCursor(0, 10);
+    printf("QN=%u GO2=%u", (unsigned)quit, (unsigned)go2);
+    neoSetCursor(0, 11);
     printf("DONE");
 
     while (neoReadChar() != 0) {

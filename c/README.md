@@ -164,8 +164,12 @@ You can also use the VS Code task **C: run emulator** (`.vscode/tasks.json`).
 | Arrow keys or mouse | Move the aiming crosshair. |
 | `Z` or left mouse button | Launch an ABM at the crosshair. |
 | `Z` or left mouse button on title | Start the game. |
-| `Z` or left mouse button on game over | Replay a fresh game (the default action). |
-| `ESC` | Quit: on the title or game-over screen it returns to NeoBASIC. |
+| `Y` on game over | Replay a fresh game. |
+| `N` or `ESC` on game over | Quit to NeoBASIC. |
+| `ESC` | Quit the game and return to NeoBASIC. |
+
+On the game-over screen fire and mouse clicks are deliberately ignored, so a
+stray click cannot restart the game.
 
 ## Gameplay
 
@@ -194,9 +198,11 @@ The rules are the NeoBasic game's:
 Two faithful quirks are intentionally preserved: the first wave clears as
 `WAVE 0 CLEARED`, and the title screen says `ATARI 2600`.
 
-When the last city falls, the game-over screen offers a replay: `Z` or click
-starts a fresh game immediately (the default action), and `ESC` returns to
-NeoBASIC. The high score is saved before the screen is shown.
+When the last city falls, the game-over screen asks
+`PLAY AGAIN (Y/N)?`. `Y` starts a fresh game; `N` (or `ESC`) returns to
+NeoBASIC. Fire and mouse clicks are ignored there, so a stray click
+cannot restart the game by accident. The high score is saved before
+the screen is shown.
 
 ## Differences from the NeoBasic version
 
@@ -302,11 +308,12 @@ its kind-0/1 sections remain valid parity references.
 
 ### Game-over replay (new)
 
-The `.bsc` ended the program after `Show.Game.Over`. The C build loops: on the
-game-over screen, `Z` or a click replays a fresh game (the default action,
-stated on the screen as `Z OR CLICK: PLAY AGAIN`), and `ESC` quits to
-NeoBASIC. `main.c` wraps the game session in a replay loop; `ui_show_game_over`
-returns which action was chosen.
+The `.bsc` ended the program after `Show.Game.Over`. The C build loops: the
+game-over screen asks `PLAY AGAIN (Y/N)?` and reads the answer from the
+keyboard — `Y` replays a fresh game, `N` (or `ESC`) quits to NeoBASIC.
+Fire and mouse clicks are **ignored** on that screen: a click at the end
+of a game restarted too easily. `main.c` wraps the game session in a
+replay loop; `ui_show_game_over` returns which answer was given.
 
 ### High score
 

@@ -5,7 +5,8 @@
  *                                  key per pass, ESC sets quit)
  *   Show.Wave.Intro lines 703-717
  *   Show.Wave.Bonus lines 719-735
- *   Show.Game.Over  lines 737-758  (extended: fire/click replays, ESC quits)
+ *   Show.Game.Over  lines 737-758  (redesigned: PLAY AGAIN (Y/N)?, clicks
+ *                                  ignored)
  */
 
 #include <stdio.h>
@@ -100,14 +101,16 @@ void ui_show_wave_bonus(uint16_t pts, uint8_t alive)
     }
 }
 
-/* .bsc Show.Game.Over (lines 737-758), extended after playtest: fire or
- * click REPLAYS a fresh game (the default action, returns 1); ESC quits
- * the program (returns 0).  The .bsc ended the program either way; the
- * replay loop lives in main.c. */
+/* .bsc Show.Game.Over (lines 737-758), redesigned after playtest: the
+ * screen asks "PLAY AGAIN (Y/N)?" and reads the answer from the
+ * keyboard queue.  Y or y REPLAYS a fresh game (returns 1); N, n or
+ * ESC quits the program (returns 0).  Fire and mouse clicks are
+ * deliberately ignored - a click at the end of a game restarted too
+ * easily.  The .bsc ended the program either way; the replay loop
+ * lives in main.c. */
 uint8_t ui_show_game_over(void)
 {
     uint8_t c;
-    uint8_t press;
     uint32_t t;
 
     neoCls();
@@ -120,24 +123,16 @@ uint8_t ui_show_game_over(void)
         printf("FINAL SCORE %ld", (long)g_score);
         neoSetCursor(15, 14);
         printf("HIGH SCORE %ld", (long)g_highscore);
-        neoSetCursor(14, 17);
-        printf("Z OR CLICK: PLAY AGAIN");
-        neoSetCursor(20, 19);
-        printf("ESC: QUIT");
+        neoSetCursor(18, 17);
+        printf("PLAY AGAIN (Y/N)?");
 
-        input_read_mouse();
-        press = 0;
-        if (neoKeyStatus(MC_KEY_FIRE) != 0) {
-            press = 1;
-        }
-        if (g_mousePress == 1) {
-            press = 1;
-        }
-        if (press) {
-            return 1;               /* replay (default action) */
-        }
+        input_read_mouse();         /* keep mouse state fresh; a click
+                                     * is NOT an answer here          */
         c = neoReadChar();
-        if (c == 27) {
+        if (c == 'y' || c == 'Y') {
+            return 1;               /* replay */
+        }
+        if (c == 'n' || c == 'N' || c == 27) {
             return 0;               /* quit */
         }
         t = neoGetTimer32() + 3;

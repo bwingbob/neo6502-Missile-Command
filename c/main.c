@@ -363,10 +363,9 @@ int main(void)
     }
 
     /*
-     * Game sessions.  Z or click on the game-over screen replays a
-     * fresh game (the default action); ESC there ends the program.
-     * The .bsc ended after Show.Game.Over; the replay loop is the
-     * playtest extension (ui.c).
+     * Game sessions.  On the game-over screen Y replays a fresh game
+     * and N (or ESC) ends the program; fire and clicks are ignored
+     * there (ui.c).
      */
     for (;;) {
         game_start();               /* .bsc Start.Game -> Start.Wave  */
@@ -552,7 +551,7 @@ int main(void)
             /* ESC on the game-over screen: end the program. */
             break;
         }
-        /* Z or click: replay - loop back to game_start(). */
+        /* Y: replay - loop back to game_start(). */
     }
     return 0;
 }
