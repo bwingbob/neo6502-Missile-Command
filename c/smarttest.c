@@ -1,16 +1,24 @@
 /*
- * smarttest.c - Phase 11 (smart missile sprite head) harness (throwaway).
+ * smarttest.c - Phase 11 (smart missile sprite head + arcade dodge)
+ * verification harness (throwaway).
  *
- * Spawns a kind-2 smart enemy through the real spawn path, drives the
- * real Update.Enemies, and reads back its sprite (enemy slot n rides
- * firmware sprite slot 3+n, image $90) with neoSpritePos.
+ * Phases:
+ *   A. spawn a kind-2 smart enemy through the real spawn path, drive
+ *      the real Update.Enemies, read back its sprite (enemy slot n
+ *      rides firmware sprite slot 3+n, image $90) with neoSpritePos.
+ *   B. plant an explosion directly on the bomb's path; the arcade
+ *      dodge must swerve: the next batch's step must deviate from the
+ *      straight-line velocity step.
+ *   C. smart bombs paint no trail: sample pixels at the bomb's past
+ *      positions and report the highest ink found (0 = clean).
  *
  * Rows:
- *   P0=<x>,<y>   sprite position right after the first update (matches
- *                the enemy position)
- *   P1=<x>,<y>   after several more updates: tracks the moving head
- *   DONE         (screenshot shows the magenta half-diamond over the
- *                trail)
+ *   P1=<x>,<y>   sprite position after 8 tracked updates
+ *   ST=<dx>,<dy> actual step of the batch after the explosion planted
+ *   DODGE=<0/1>  1 when the step deviates from the velocity step
+ *   RBn=<byte>   raw pixel bytes along the travelled path
+ *   TR=<byte>    clear-sky control probe (background only)
+ *   DONE
  */
 
 #include <stdio.h>
@@ -21,17 +29,39 @@
 #include "render.h"
 #include "ui.h"
 
+static void sim_frame(void)
+{
+    g_sim.parity ^= 1;
+    g_sim.turn = (g_sim.turn + 1) & 3;
+    g_sim.turn5 = (g_sim.turn5 + 1) % 5;
+    g_sim.clock += 4;
+    g_sim.end = 0x7FFFFFFFu;
+    entities_update_enemies();
+}
+
 int main(void)
 {
     int16_t sx;
     int16_t sy;
+    int16_t px0;
+    int16_t py0;
+    int16_t ex0;
+    int16_t ey0;
+    int16_t edx;
+    int16_t edy;
+    int16_t adx;
+    int16_t ady;
+    uint8_t k;
+    uint8_t ink;
 
     neoSetTextColour(7, 0);
     neoCls();
     g_mousePresent = 0;
-    g_wave = 7;                     /* smart-capable wave */
+    g_wave = 7;                     /* smart-capable wave (< 9: no up) */
     g_ammoBase = 10;
     g_ammoReserve = 20;
+    g_aim.x = 20;                   /* park the crosshair out of the way */
+    g_aim.y = 20;
     g_sim.last = neoGetTimer32();
 
     render_load_bank();
@@ -41,35 +71,47 @@ int main(void)
     render_draw_background();
     render_refresh_cities();
     render_draw_base(0);
+    neoSpriteSet(0, g_aim.x, g_aim.y, 0, 0, NEO_ANCHOR_C);
 
     /* A smart missile falling toward city 2. */
     entities_spawn_enemy_at(0, 2, 2, g_cityX[2], 160, 60);
     g_enemyN = 1;
-
-    g_sim.parity ^= 1;
-    g_sim.turn = (g_sim.turn + 1) & 3;
-    g_sim.turn5 = (g_sim.turn5 + 1) % 5;
-    g_sim.clock += 4;
-    g_sim.end = 0x7FFFFFFFu;
-    entities_update_enemies();
-
-    neoSpritePos(3, &sx, &sy);
-    printf("P0=%d,%d\n", (int)sx, (int)sy);
-
-    /* Several more frames: the sprite must track the head. */
-    {
-        uint8_t k;
-        for (k = 0; k < 8; ++k) {
-            g_sim.parity ^= 1;
-            g_sim.turn = (g_sim.turn + 1) & 3;
-            g_sim.turn5 = (g_sim.turn5 + 1) % 5;
-            g_sim.clock += 4;
-            g_sim.end = 0x7FFFFFFFu;
-            entities_update_enemies();
-        }
+    sim_frame();
+    for (k = 0; k < 8; ++k) {
+        sim_frame();
     }
     neoSpritePos(3, &sx, &sy);
     printf("P1=%d,%d\n", (int)sx, (int)sy);
+
+    /* Phase B: plant an explosion just below the bomb (inside peek
+     * range, outside the kill radius), then measure the next batch's
+     * step against the straight-line velocity step.  The explosion's
+     * radius is set directly (update_explosions is not part of this
+     * harness's loop, so it neither grows nor kills). */
+    px0 = g_enemies[0].x;
+    py0 = g_enemies[0].y;
+    entities_create_explosion(px0, (int16_t)(py0 + 20));
+    g_explosions[g_expNew].radius = 13;
+    ex0 = g_enemies[0].x;
+    ey0 = g_enemies[0].y;
+    edx = g_enemies[0].vx * 4 / 256;
+    edy = g_enemies[0].vy * 4 / 256;
+    sim_frame();
+    adx = g_enemies[0].x - ex0;
+    ady = g_enemies[0].y - ey0;
+    printf("ST=%d,%d\n", (int)adx, (int)ady);
+    printf("DODGE=%u\n",
+           (unsigned)((adx != edx || ady > edy + 2 || ady < edy - 2)
+                          ? 1 : 0));
+
+    /* Phase C: trail-free probe - sample the raw pixel bytes along
+     * the bomb's travelled path and at a clear-sky control point. */
+    for (k = 0; k < 6; ++k) {
+        ink = neoReadPixel((int16_t)(px0 + (k & 1) * 2 - 1),
+                           (int16_t)(py0 - 14 + k * 6));
+        printf("RB%u=%02X\n", (unsigned)k, (unsigned)ink);
+    }
+    printf("TR=%02X\n", (unsigned)neoReadPixel(200, 100));
     printf("DONE");
 
     while (neoReadChar() == 0) {

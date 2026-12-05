@@ -636,6 +636,43 @@ and each drops one MIRV at a random point if not shot down first.
   - Quirk learned: neoSpritePos read back in the SAME frame as the
     sprite set returns -1,-1 (the sprite state commits at frame
     render); later reads are correct.
+- **Smart bomb dodge ported from the ORIGINAL ARCADE (playtest
+  follow-up)**: the user pointed at
+  6502disassembly.com/va-missile-command (rev 3, $630d-$64cf) for the
+  turn limits; the .bsc-derived "reverse vx on danger tick" dodge is
+  replaced by the arcade algorithm, verbatim tables included:
+  - 16-direction movement in 22.5-degree cos/sin steps (exact 8.8
+    increments 0/.383/.703/.922/1.0), arcade Y-up convention, Y-flipped
+    at application (our Y grows downward).
+  - Proximity: 8 peek points on the arcade's diamond (radius 6-8 px),
+    here tested geometrically against the explosion slots' drawn discs
+    (the arcade peeks framebuffer pixels; that also false-positives on
+    missile heads and the ABM target 'X' - not ported, documented).
+  - Desired direction: slope band of the direct path to the target
+    (thresholds .198/.669/1.497/5.024), sign quadrant (down-right =
+    12-band, down-left = 4+band, vertical = 8).
+  - Evade: quadrant-mask probe +/-9 angles from the desired direction
+    (evade_mask_tbl), then the single-bit fallback +/-4 in 8-dir
+    space, then direct move.  Surrounded (0xff) = run for it.
+  - Wave < 9: the "explosion above" bit is forced, so bombs never
+    dodge upward (arcade $6327-$6331).
+  - No-dodge bands: within 8 px of the screen sides, 25 px of the top,
+    45 px of the ground (scaled from the arcade's 256x231).
+  - The evade step replaces the velocity movement for one update
+    batch (1-4 ticks) and re-aims next batch; vx/vy are never
+    reversed, so bombs return to their direct path after dodging -
+    the .bsc's permanent reversal is gone.
+  - Smart bombs also paint NO trail now (arcade shows only the
+    half-diamond marker): the trail line and the wall-bounce trail
+    vertices are skipped for kind 2.
+  - Verified by c/smarttest.c: sprite tracking (P1=152,86), dodge
+    deviation from the velocity step under a planted explosion
+    (ST=-4,0 vs straight (-1,4) - a sideways evade, DODGE=1), and
+    trail-free pixel probes along the travelled path (RB0-4=00, the
+    RB5=0E hit is the planted explosion's own ring).
+  - Consequence for the .bsc oracles: eneref.bsc's kind-2 smart
+    trajectories are superseded by this arcade port; its kind-0/1
+    sections remain valid parity references.
 - **Highscore load 16-bit wrap (found by playtest)**: the user's real
   38450 save read back as HI -27086 - atoi is 16-bit in cc65.  The
   load now uses atol.  (The .bsc's val() on a text number is fine;

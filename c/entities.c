@@ -859,38 +859,194 @@ static void impact_enemy(uint8_t n)
 }
 
 /* ------------------------------------------------------------------ */
-/* Smart-missile dodge (.bsc Dodge.Enemy, lines 1225-1257) - the .bsc   */
-/* default reverses on every danger tick; the one-direction kernel was  */
-/* opt-in Stage 4 and is not ported.                                    */
+/* Smart-missile dodge - ported from the ORIGINAL ARCADE (rev 3 ROM,    */
+/* $630d-$64cf at 6502disassembly.com/va-missile-command), replacing    */
+/* the .bsc Dodge.Enemy reversal after playtest.                        */
+/*                                                                      */
+/* Deviations, all documented: the arcade peeks framebuffer pixels      */
+/* around the bomb to detect explosions; the port tests the explosion   */
+/* slots geometrically over the same 8-point diamond (the pixel peeks   */
+/* also fire on missile heads and the ABM target 'X' - charming         */
+/* false positives that are not ported).  The evade step applies to a   */
+/* whole update batch (1-4 ticks); the arcade applies one step per      */
+/* 60 Hz frame and re-aims each frame - the port re-aims per batch,     */
+/* which is the same at one batch per frame.                            */
+/*                                                                      */
+/* Everything else is verbatim: the 16-direction evade table (exact     */
+/* 8.8 cos/sin of 22.5-degree steps), the quadrant-mask probe (+/-9     */
+/* angles), the single-bit fallback (+/-4 in 8-dir space), the wave<9   */
+/* never-dodge-upward rule, and the edge/ground no-dodge bands.         */
+/*                                                                      */
+/* Direction indices are the arcade's Y-up scheme: 0 = up, 4 = left,    */
+/* 8 = down, 12 = right, step 22.5 degrees counter-clockwise.           */
 /* ------------------------------------------------------------------ */
+
+static const int16_t evadeDx[16] = {      /* 8.8 X increment            */
+    0, -98, -180, -236, -256, -236, -180, -98,
+    0, 98, 180, 236, 256, 236, 180, 98
+};
+static const int16_t evadeDyUp[16] = {    /* 8.8 Y increment, Y-up      */
+    256, 236, 180, 98, 0, -98, -180, -236,
+    -256, -236, -180, -98, 0, 98, 180, 236
+};
+static const uint8_t evadeMask[16] = {    /* quadrant masks by dir      */
+    0x83, 0x87, 0x07, 0x0f, 0x0e, 0x1e, 0x1c, 0x3c,
+    0x38, 0x78, 0x70, 0xf0, 0xe0, 0xe1, 0xc1, 0xc3
+};
+/* Peek points on the arcade's diamond, our Y-down order:
+ * bit0 up, 1 up-left, 2 left, 3 down-left, 4 down, 5 down-right,
+ * 6 right, 7 up-right. */
+static const int8_t peekX[8] = { 0, -6, -8, -6, 0, 6, 8, 6 };
+static const int8_t peekY[8] = { -8, -6, 0, 6, 8, 6, 0, -6 };
+/* Slope-band thresholds, 8.8 dy/dx: .198, .669, 1.497, 5.024. */
+static const int32_t slopeThr[4] = { 50, 171, 383, 1286 };
+
+/* Per-call dodge override, consumed by the movement block immediately
+ * after dodge_enemy returns (strictly sequential in the update loop).
+ * dodgeOn is cleared per enemy before the dodge call. */
+static uint8_t dodgeOn;
+static int16_t dodgeDx;               /* 8.8 per-tick evade step       */
+static int16_t dodgeDy;
 
 static void dodge_enemy(uint8_t n)
 {
+    uint8_t prox = 0;
+    uint8_t b;
     uint8_t j;
-    uint8_t turn = 0;
-    int32_t dx;
-    int32_t dy;
+    uint8_t dir;
+    uint8_t y;
+    uint8_t x;
+    uint8_t counter;
+    int32_t ax;
+    int32_t ay;
+    int32_t ex;
+    int32_t ey;
+    int32_t r2;
     int32_t d2;
+    int32_t slope;
+    int32_t vx;
+    uint8_t band;
+    Enemy *e = &g_enemies[n];
 
+    /* DoEvasiveMove's bounds: within 8 px of the screen sides, within
+     * 25 px of the top, or within 45 px of the ground (arcade scale
+     * 231 -> our 240/200 ground), take the direct path. */
+    if (e->x <= 8 || e->x >= 312 || e->y <= 24 ||
+        e->y > GROUND_Y - 45) {
+        return;
+    }
+
+    /* ScanForExpl: eight peek points on the diamond.  An explosion
+     * obstructs a peek point when the point is inside its drawn disc. */
     if (g_expActive > 0) {
-        for (j = 0; j < EXP_SLOTS; ++j) {
-            if (g_explosions[j].alive) {
-                dx = (int32_t)g_enemies[n].x - g_explosions[j].x;
-                if (dx >= -(int32_t)g_explosions[j].dodge &&
-                    dx <= (int32_t)g_explosions[j].dodge) {
-                    dy = (int32_t)g_enemies[n].y - g_explosions[j].y;
-                    d2 = dx * dx + dy * dy;
-                    if (d2 <= (int32_t)g_explosions[j].dodge2) {
-                        turn = 1;
-                    }
+        for (b = 0; b < 8; ++b) {
+            ax = (int32_t)e->x + peekX[b];
+            ay = (int32_t)e->y + peekY[b];
+            for (j = 0; j < EXP_SLOTS; ++j) {
+                if (g_explosions[j].alive == 0) {
+                    continue;
+                }
+                ex = ax - g_explosions[j].x;
+                ey = ay - g_explosions[j].y;
+                r2 = (int32_t)g_explosions[j].radius;
+                r2 = r2 * r2;
+                d2 = ex * ex + ey * ey;
+                if (d2 <= r2) {
+                    prox |= (uint8_t)(1u << b);
+                    break;
                 }
             }
         }
     }
-    if (turn) {
-        g_enemies[n].vx = (int16_t)-g_enemies[n].vx;
-        add_enemy_vertex(n);
+    if (prox == 0x00) {
+        return;                     /* clear sky: move like a missile */
     }
+    if (prox == 0xff) {
+        return;                     /* surrounded: make a run for it */
+    }
+    if (g_wave < 9) {
+        prox |= 0x01;               /* never dodge upward before wave 9 */
+    }
+
+    /* CalcDesiredDir: slope band of the direct path to the target.
+     * The velocity vector points at the target (straight-line motion),
+     * so the slope is |vy|/|vx|; band 4 = near vertical. */
+    vx = e->vx;
+    ax = (vx < 0) ? -vx : vx;
+    ay = (e->vy < 0) ? -e->vy : e->vy;
+    if (ax == 0) {
+        band = 4;                   /* vertical drop */
+    } else {
+        slope = ay * 256 / ax;
+        band = 0;
+        for (j = 4; j >= 1; --j) {
+            if (slope >= slopeThr[j - 1]) {
+                band = (uint8_t)j;
+                break;
+            }
+        }
+    }
+    /* Sign quadrant (target below): down-right is 12-band, down-left
+     * is 4+band, straight down is 8. */
+    if (vx == 0) {
+        dir = 8;
+    } else if (vx > 0) {
+        dir = (uint8_t)(12 - band);
+    } else {
+        dir = (uint8_t)(4 + band);
+    }
+
+    /* CalcEvasiveMove1: probe +/-9 angles, testing quadrant masks;
+     * Y walks counter-clockwise (decreasing), X clockwise. */
+    y = dir;
+    x = dir;
+    counter = 8;
+    for (;;) {
+        if ((prox & evadeMask[y]) == 0) {
+            dir = y;
+            goto chosen;
+        }
+        if ((prox & evadeMask[x]) == 0) {
+            dir = x;
+            goto chosen;
+        }
+        if (counter == 0) {
+            break;
+        }
+        counter -= 1;
+        y = (uint8_t)((y + 15) & 15);
+        x = (uint8_t)((x + 1) & 15);
+    }
+
+    /* CalcEvasiveMove2: single-bit probe in 8-dir space, result
+     * doubled back to 16-dir. */
+    y = (uint8_t)(dir >> 1);
+    x = y;
+    counter = 4;
+    for (;;) {
+        if ((prox & (uint8_t)(1u << y)) == 0) {
+            dir = (uint8_t)(y << 1);
+            goto chosen;
+        }
+        if ((prox & (uint8_t)(1u << x)) == 0) {
+            dir = (uint8_t)(x << 1);
+            goto chosen;
+        }
+        if (counter == 0) {
+            return;                 /* NoEvade: direct move */
+        }
+        counter -= 1;
+        y = (uint8_t)((y + 7) & 7);
+        x = (uint8_t)((x + 1) & 7);
+    }
+
+chosen:
+    /* DoEvasiveMove: the evade step replaces the normal movement for
+     * this batch.  Our Y grows downward, so the arcade's Y-up
+     * increment is negated. */
+    dodgeDx = evadeDx[dir];
+    dodgeDy = (int16_t)-evadeDyUp[dir];
+    dodgeOn = 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -931,11 +1087,23 @@ void entities_update_enemies(void)
             }
             g_enemies[i].lastTick = (int16_t)g_sim.clock;
 
+            dodgeOn = 0;
             if (g_enemies[i].kind == 2) {
                 dodge_enemy(i);
             }
 
-            {
+            if (dodgeOn) {
+                /* Arcade evade step: replaces the velocity movement
+                 * for this batch (the bomb re-aims next batch). */
+                int32_t rv = g_enemies[i].rx + (int32_t)dodgeDx * steps;
+                int32_t q = rv / 256;
+                g_enemies[i].x = (int16_t)(g_enemies[i].x + q);
+                g_enemies[i].rx = (int16_t)(rv - q * 256);
+                rv = g_enemies[i].ry + (int32_t)dodgeDy * steps;
+                q = rv / 256;
+                g_enemies[i].y = (int16_t)(g_enemies[i].y + q);
+                g_enemies[i].ry = (int16_t)(rv - q * 256);
+            } else {
                 int32_t rv = g_enemies[i].rx + (int32_t)g_enemies[i].vx * steps;
                 int32_t q = rv / 256;
                 g_enemies[i].x = (int16_t)(g_enemies[i].x + q);
@@ -950,14 +1118,18 @@ void entities_update_enemies(void)
                 g_enemies[i].x = 4;
                 if (g_enemies[i].vx < 0) {
                     g_enemies[i].vx = (int16_t)-g_enemies[i].vx;
-                    add_enemy_vertex(i);
+                    if (g_enemies[i].kind != 2) {
+                        add_enemy_vertex(i);    /* smarts paint no trail */
+                    }
                 }
             }
             if (g_enemies[i].x > 316) {
                 g_enemies[i].x = 316;
                 if (g_enemies[i].vx > 0) {
                     g_enemies[i].vx = (int16_t)-g_enemies[i].vx;
-                    add_enemy_vertex(i);
+                    if (g_enemies[i].kind != 2) {
+                        add_enemy_vertex(i);
+                    }
                 }
             }
             /* .bsc lines 1314-1320 re-bucket the zone here; zones are not
@@ -980,16 +1152,20 @@ void entities_update_enemies(void)
                     if (g_enemies[i].kind == 2) {
                         c = 5;
                     }
-                    if (g_enemies[i].drawnY >= 20 && iy >= 20) {
-                        neoGfxColour((uint8_t)c);
-                        neoGfxSolid(0);
-                        neoDrawLine(g_enemies[i].drawnX, g_enemies[i].drawnY,
-                                    ix, iy);
-                    } else {
-                        if (g_enemies[i].drawnY >= 20 || iy >= 20) {
-                            render_draw_trail_segment(
-                                g_enemies[i].drawnX, g_enemies[i].drawnY,
-                                ix, iy, (uint8_t)c);
+                    /* Smart bombs fly clean: the arcade shows only the
+                     * half-diamond marker, no trail line. */
+                    if (g_enemies[i].kind != 2) {
+                        if (g_enemies[i].drawnY >= 20 && iy >= 20) {
+                            neoGfxColour((uint8_t)c);
+                            neoGfxSolid(0);
+                            neoDrawLine(g_enemies[i].drawnX, g_enemies[i].drawnY,
+                                        ix, iy);
+                        } else {
+                            if (g_enemies[i].drawnY >= 20 || iy >= 20) {
+                                render_draw_trail_segment(
+                                    g_enemies[i].drawnX, g_enemies[i].drawnY,
+                                    ix, iy, (uint8_t)c);
+                            }
                         }
                     }
                     g_enemies[i].drawnX = ix;
