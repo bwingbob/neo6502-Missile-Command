@@ -1254,6 +1254,7 @@ static void flyer_spawn(uint8_t n)
                             : (int16_t)(26 + rand() % 12);
     f->alive = 1;
     f->dropped = 0;
+    f->rem = 0;
     neoSpriteSet((uint8_t)(1 + n), f->x, f->y,
                  (uint8_t)((n == FLYER_JET) ? IMG_JET : IMG_SAUCER),
                  f->dir,                       /* flip for right-to-left */
@@ -1282,9 +1283,11 @@ static void flyer_drop_mirv(uint8_t n)
             return;
         }
     }
-    /* No free enemy slot: the MIRV is not spawned; the flyer continues
-     * and may drop later (dropX is re-aimed past the screen edge). */
-    f->dropX = (f->dir == 0) ? 400 : -80;
+    /* No free enemy slot: keep the MIRV armed and re-aim the drop
+     * point 24 px further along the flight path so it retries within
+     * a second or two - a busy board must not cost the drop. */
+    f->dropX = (f->dir == 0) ? (int16_t)(f->x + 24)
+                             : (int16_t)(f->x - 24);
 }
 
 /* Explosion kill: 100 x multiplier (same for jet and saucer), the same
@@ -1319,7 +1322,13 @@ void entities_update_flyers(void)
             continue;
         }
 
-        f->x += (f->dir == 0) ? FLYER_SPEED : -FLYER_SPEED;
+        /* 1.5 px per cycle: accumulate the 8.8 remainder and take the
+         * whole pixels each pass (25% slower than the original 2 px).
+         * rem stays in 0..255 after the shift. */
+        f->rem = (int16_t)(f->rem + FLYER_SPEED);
+        f->x += (f->dir == 0) ? (int16_t)(f->rem >> 8)
+                              : (int16_t)-(f->rem >> 8);
+        f->rem = (int16_t)(f->rem & 0xFF);
 
         /* Drop the MIRV when the pre-aimed point is crossed. */
         if (f->dropped == 0) {

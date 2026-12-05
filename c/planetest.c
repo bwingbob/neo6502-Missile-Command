@@ -67,7 +67,9 @@ int main(void)
     printf("S1=%u X=%d\n", (unsigned)g_flyers[FLYER_JET].alive,
            (int)g_flyers[FLYER_JET].x);
 
-    /* Movement: 5 cycles at FLYER_SPEED px per cycle. */
+    /* Movement: force a rightward flyer (dir is random at spawn),
+     * then 5 cycles at 1.5 px per cycle (8.8 accumulate: 1,2,1,2,1). */
+    g_flyers[FLYER_JET].dir = 0;
     x0 = g_flyers[FLYER_JET].x;
     for (guard = 0; guard < 5; ++guard) {
         entities_update_flyers();

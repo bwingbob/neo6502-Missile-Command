@@ -155,7 +155,9 @@ extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */
 #define FLYER_JET       0
 #define FLYER_SAUCER    1
 #define FLYER_COUNT     2
-#define FLYER_SPEED     2      /* px per update cycle (~4 cs per tick)   */
+#define FLYER_SPEED     384    /* 8.8 px per update cycle = 1.5 px
+                                * (25% slower than the first 2 px/cycle
+                                * after playtest feedback)             */
 #define IMG_JET         0x8E   /* 16x16 sprite, drawn facing right       */
 #define IMG_SAUCER      0x8F
 
@@ -166,6 +168,7 @@ typedef struct {
     int16_t  x;
     int16_t  y;
     int16_t  dropX;        /* MIRV drops when this x is crossed      */
+    int16_t  rem;          /* 8.8 movement remainder (0..255)        */
     uint16_t delay;        /* cycles until spawn (0 = unscheduled)   */
 } Flyer;
 

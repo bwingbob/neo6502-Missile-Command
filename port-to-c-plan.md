@@ -571,10 +571,14 @@ and each drops one MIRV at a random point if not shot down first.
     (saucer) delay - brought forward after playtest feedback - at a
     random altitude (jet y 56-79 below, saucer y 26-37 above), random
     direction, random drop point x 40-279.
-  - They move FLYER_SPEED (2 px) per update cycle; off-screen exits
-    despawn.  Crossing dropX releases one kind-0 MIRV enemy at the
-    flyer position (reusing spawn_enemy_at + the proven wave-2 split
-    path), counted in g_wavePlaneSpawned.
+  - They move 1.5 px per update cycle (8.8 remainder accumulate;
+    FLYER_SPEED 384), slowed 25% from the original 2 px after
+    playtest feedback; off-screen exits despawn.  Crossing dropX
+    releases one kind-0 MIRV enemy at the flyer position (reusing
+    spawn_enemy_at + the proven wave-2 split path), counted in
+    g_wavePlaneSpawned.  If all 8 enemy slots are busy at the drop
+    moment the drop point re-aims 24 px further along the flight path
+    and retries - a busy board no longer costs the drop.
   - Kill: same blast radius as enemies (explosion_hit_enemies), score
     100 x multiplier, chain explosion, bonus-city award, sprite hide.
   - Wave-end gate extended twice after playtest feedback: (1) a
@@ -602,6 +606,16 @@ and each drops one MIRV at a random point if not shot down first.
     MIRV resolved but a flyer alive - the playtest bug), W2=3 (ended
     after the flyer left).
   - In-game regression: title -> z -> wave-1 playfield unchanged.
+  - c/planedrop.c (drop-reliability proof after a playtest report of
+    never seeing a MIRV spawn): drives the REAL flow with an idle
+    player (include-main pattern, no ABMs) and logs every flyer event
+    to storage/PDROP.LOG.  Observed run: wave 2 rolled no flyer
+    (chances are per-wave), wave 3's jet spawned at x=8, dropped its
+    MIRV at x=86,y=79 (ok=1) and exited at x=329; wave 4 reached.
+    Together with the H2 gate fix this explains the report: in the
+    pre-fix build a wave could end while a flyer was still *pending
+    its spawn delay*, so the flyer often never appeared at all - and
+    wave 1 has no flyers by design (wave >= 2).
 - **Harness lessons**: cc65 needs forward declarations for statics
   used earlier (flyer_kill); g_sim.end must be disarmed in any harness
   calling entities_update_explosions directly (deadline 0 breaks out
@@ -616,9 +630,10 @@ and each drops one MIRV at a random point if not shot down first.
   white-dome saucer with grey hull and yellow lights); swap in real
   captures later by editing make_sprites.py and re-running it plus
   makeimg.
-- **Flyer speed note**: FLYER_SPEED is per update cycle (per frame),
-  not per sim tick - about 50 px/s at the usual ~25 fps, ~6.5 s to
-  cross.  Cosmetic pacing, tuned by one constant.
+- **Flyer speed note**: FLYER_SPEED is 8.8 px per update cycle (per
+  frame, not per sim tick) - 1.5 px/frame is about 37 px/s at the
+  usual ~25 fps, ~8.5 s to cross.  Under heavy load frames slow, so
+  flyers slow with them.  Cosmetic pacing, tuned by one constant.
 
 ## Suggested order of work (task-sized)
 
