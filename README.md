@@ -30,6 +30,15 @@ original *arcade* ROM rather than the BASIC game.
   whoosh.
 - Game over asks `PLAY AGAIN (Y/N)?` — clicks cannot restart by accident.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Wave 1](screenshots/wave1.png) | ![Wave 2](screenshots/wave2.png) |
+| Wave 1: ICBM and ABM trails crossing over two ground blasts. | Wave 2: heavy trail traffic and a blast at the city line. |
+| ![Wave 2 flyers](screenshots/wave2-flyers.png) | |
+| Wave 2: the jet and the flying saucer cross the sky while an ABM (yellow) climbs to intercept. | |
+
 See [`docs/README.md`](docs/README.md) for the complete gameplay rules,
 controls, build/run instructions, the verification harnesses, and the
 differences from the original BASIC build.
@@ -57,6 +66,8 @@ high score live). Full prerequisites, paths, and troubleshooting are in
 - `include/` — the game's headers
 - `tests/` — the standalone verification harnesses (`*test.c` and the
   pixel/cost probes)
+- `screenshots/` — gameplay captures (linked above), taken with a
+  scripted emulator driver
 - `build.sh`, `build.ps1`, `build_harness.sh`, `neo6502.cfg` — build
   scripts and the cc65 linker config (project root)
 - `docs/README.md` — the full build/dev/harness documentation
