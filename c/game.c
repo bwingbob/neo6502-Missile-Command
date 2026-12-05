@@ -47,6 +47,13 @@ uint8_t   g_enemyN;
 uint8_t   g_abmActive;
 uint8_t   g_expActive;
 
+/* ABM/explosion machinery; overload guard is default-on (.bsc line 139). */
+uint8_t   g_abmOverloadEnabled = 1;
+uint8_t   g_abmOverloadLimit = ABM_SLOTS;
+int16_t   g_expNew = -1;
+uint32_t  g_expSerial;
+uint16_t  g_overloadCount;
+
 /* Input state; mouse.last starts at the -1 sentinel (.bsc lines 24-25). */
 int16_t   g_mouseLastX = -1;
 int16_t   g_mouseLastY = -1;

@@ -57,6 +57,10 @@
 #define EXP_SLOTS       10
 #define TRAIL_VERTS     32      /* bounded smart-trail ring (.bsc line 172) */
 
+/* ABM flight (.bsc lines 48-49): 12 px per simulation tick, 8.8 velocity. */
+#define ABM_SPEED       12
+#define ABM_VSCALE      (ABM_SPEED * 256)
+
 /* X-zone buckets exist in .bsc as a CPU optimisation; the C port scans the
  * 8 slots linearly and does not use them (port-to-c-plan.md, deviation 1). */
 /* #define ZONE_WIDTH 40 */
@@ -136,6 +140,13 @@ extern uint32_t  g_nextSpawn;
 extern uint8_t   g_enemyN;         /* .bsc enemy.n                          */
 extern uint8_t   g_abmActive;
 extern uint8_t   g_expActive;
+
+/* ABM/explosion machinery (Phase 5a). */
+extern uint8_t   g_abmOverloadEnabled;  /* .bsc abm.overload.enabled       */
+extern uint8_t   g_abmOverloadLimit;    /* .bsc abm.overload.limit         */
+extern int16_t   g_expNew;              /* .bsc exp.new (-1 = none)        */
+extern uint32_t  g_expSerial;           /* .bsc exp.serial                 */
+extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */
 
 /* Input state (Phase 4). */
 extern int16_t   g_mouseLastX;     /* .bsc mouse.last.x (-1 sentinel)       */

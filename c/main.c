@@ -64,8 +64,10 @@ static void profile_flush(void)
         fprintf(f, "ENEMY.COUNT %lu\n", (unsigned long)g_prof.enemyCount);
         fprintf(f, "DRAW.CS %lu\n", (unsigned long)g_prof.drawCs);
         fprintf(f, "DRAW.COUNT %lu\n", (unsigned long)g_prof.drawCount);
+        fprintf(f, "OVERLOAD.COUNT %u\n", (unsigned)g_overloadCount);
         fclose(f);
     }
+    g_overloadCount = 0;            /* .bsc resets it each flush */
     g_prof.frameCs = 0;
     g_prof.frameCount = 0;
     g_prof.expCs = 0;

@@ -16,6 +16,9 @@ void render_draw_status(void);     /* .bsc Draw.Status                 */
 void render_draw_ammo_dots(void);  /* .bsc Draw.Ammo.Dots              */
 void render_draw_aim(void);        /* .bsc Draw.Aim                    */
 void render_begin_playfield(void); /* .bsc Begin.Playfield             */
+void render_draw_trail_segment(int16_t xa, int16_t ya,
+                               int16_t xb, int16_t yb, uint8_t c);
+void render_draw_explosion(uint8_t n); /* .bsc Draw.Explosion (5b)     */
 void render_frame(void);           /* .bsc Draw.Frame                  */
 void render_redraw_dynamic(void);  /* .bsc Redraw.Dynamic              */
 

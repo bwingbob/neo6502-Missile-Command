@@ -268,30 +268,42 @@ is kept as a regression tool until the Phase 9 cleanup.
     samples the real cursor (`HWUpdateMouse`), so injected moves race live
     cursor events (recorded in the skill pitfalls).
 
-## Phase 5 — Simulation core (largest phase)
+## Phase 5a — Fire.ABM + Update.ABMs — **DONE**
 
-Port in this order, testing each with a fixed-population workload (the C
-analogue of `Setup.Enemy.Benchmark`: seed N slots, run M ticks, print
-positions/checksums to console — no rendering):
-
-1. `Fire.ABM` + `Update.ABMs` (8.8 velocity from launch target, crossing
-   tests, target radius² ≤ 36) — `.bsc` already has the accepted fixed-point
-   form; copy it, don't redesign.
-2. `Create.Explosion`, `Update.Explosions`, oldest-slot reuse, round-robin
-   5-turn scheduling (default in C), pixelated renderer constants.
-3. `Spawn.Enemy`, `Setup.Enemy.Slot`, `Split.Enemy` (MIRV), `Update.Enemies`
-   with per-slot `lastTick` catch-up and 4-turn rotation, `Dodge.Enemy` with
-   one stored escape direction.
-4. `collide.c`: explosion-centric `Explosion.Hit.Enemies` (X-range reject,
-   then squared distance; skip ground-level explosions unless benchmark
-   flag), hit²/dodge² thresholds verbatim, ground impact `enemy.y >= 206`.
-5. Side effects: `Destroy.Enemy`, `Impact.Enemy`, `Destroy.City`,
-   `Hit.Base`, `Check.Cities` — these touch cities/score/trails, so they
-   arrive with minimal stub rendering and get full verification in Phase 6.
-- Acceptance: the seeded workload prints identical positions/counts to a
-  BASIC build running the same benchmark trigger (use `benchmark.enabled` in
-  a scratch `.bsc` copy if needed, comparing after N ticks); frame-time
-  instrumentation reports update cost well inside budget already.
+- Arithmetic semantics pinned to the interpreter/firmware sources: BASIC
+  `int()` is **floor** (maths function 17 is literally `floor()`), `\` is
+  C truncating division (group 4 function 4), and `%` is abs-modulus.
+- `entities.c` ports `Fire.ABM` (overload guard default-on with limit 8,
+  `enemy.n = 0` rejection, ammo/refill), `Update.ABMs` (4 alternating
+  slots per frame via turn/parity, `steps` clamp 1..4, 8.8 motion with
+  sign-preserving remainders, the segment-projection target test with
+  ±6 y-window and radius² ≤ 36, trail drawing with the y ≥ 20 clip,
+  per-slot mouse re-read, pass deadline), `Create.Explosion` (allocate or
+  reuse-oldest by `exp.order`, full state init), `Clear.ABM.Trail`,
+  `Park.ABM`, `Request.Redraw`; `scenery.c` ports the real
+  `Restore.Scenery.Band` (blit branch with the low-explosion guard plus
+  the BASIC redraw fallback). The launch velocity reproduces the .bsc
+  float path with `d` as a round-to-nearest 8.8 fixed point
+  (`isqrt_near(len2 << 16)`), plain 32-bit division, and explicit floor
+  correction for negative quotients. The fixed-crossing shortcut was
+  opt-in Stage 2 and is not ported (the segment fallback is the .bsc
+  default).
+- **Parity harness**: `c/abmtest.c` (8 seeded targets through the real
+  fire/update paths, all text printed after the run) vs `abmref.bsc`, a
+  .bsc oracle mirroring the same kernel with the interpreter's own
+  arithmetic. Every line matches exactly: 8 launch velocities (including
+  two knife-edge cases within 0.0002 of an integer - fixed by
+  round-to-nearest d), all position checkpoints at frames 2/4/6/8/10,
+  arrival frames and their processing order, and active counts. The only
+  diffs are the N-row explosion counts, which are expected (the C
+  harness creates real explosions; the oracle does not).
+- In-game: firing with zero enemies is blocked by the guard - correct
+  .bsc behaviour while `Spawn.Enemy` is still stubbed (5c); the Phase 4
+  `F=4` run already verified the input path.
+- Tooling notes: cc65 was rebuilt at `~/cc65` (V2.19 Git 0264732, same
+  version) after /tmp was wiped; the C harness needed `g_ammoBase` set
+  (Start.Wave normally does it); cc65 `unsigned int` is 16-bit so
+  `1u << 30` had to become `1UL << 30`.
 
 ## Phase 6 — Rendering and trails
 

@@ -45,11 +45,14 @@ typedef struct {
     uint8_t  age;
     uint8_t  alive;
     uint8_t  radius;
+    uint8_t  hit;               /* .bsc exp.hit (unsquared threshold)    */
+    uint8_t  dodge;             /* .bsc exp.dodge                        */
     int16_t  drawn;             /* .bsc exp.drawn (frame drawn, -1 none) */
     uint16_t hit2, dodge2;      /* squared thresholds                    */
     int16_t  lastTick;
     uint8_t  hadTarget;         /* ended an ABM flight: erase its trail  */
     int16_t  tx, ty;
+    uint32_t order;             /* .bsc exp.order (creation sequence)    */
 } Explosion;
 
 extern Enemy      g_enemies[MAX_ENEMIES];
@@ -62,7 +65,18 @@ void entities_update_abms(void);
 void entities_update_enemies(void);
 
 /* .bsc Fire.ABM (lines 968-1024): overload guard, slot search, launch-time
- * 8.8 velocity, ammo decrement.  Phase 5 fills the body. */
+ * 8.8 velocity, ammo decrement. */
 void entities_fire_abm(void);
+
+/* .bsc Create.Explosion (lines 1567-1608): allocate or reuse the oldest
+ * slot, init state, draw.  Sets g_expNew (-1 when nothing was created). */
+void entities_create_explosion(int16_t x, int16_t y);
+
+/* .bsc Request.Redraw (lines 1820-1826). */
+void entities_request_redraw(void);
+
+/* .bsc Clear.Explosion.Area (lines 1920-1953): erase an explosion's painted
+ * area and restore scenery.  Phase 5b fills the body. */
+void entities_clear_explosion_area(uint8_t n);
 
 #endif /* ENTITIES_H */

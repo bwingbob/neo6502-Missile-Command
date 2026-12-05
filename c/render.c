@@ -291,6 +291,55 @@ void render_frame(void)
     render_draw_aim();
 }
 
+/* .bsc Draw.Trail.Segment (lines 1766-1796): clip a trail segment to the
+ * playable band below the status strip (y >= 20), including off-screen
+ * launches. */
+void render_draw_trail_segment(int16_t xa, int16_t ya,
+                               int16_t xb, int16_t yb, uint8_t c)
+{
+    uint8_t ok = 1;
+    int16_t dx;
+    int16_t dy;
+    int16_t t;
+
+    if (ya < 20) {
+        if (yb < 20) {
+            ok = 0;
+        } else {
+            dx = (int16_t)(xb - xa);
+            dy = (int16_t)(yb - ya);
+            t = (int16_t)(20 - ya);
+            xa = (int16_t)(xa + dx * t / dy);
+            ya = 20;
+        }
+    }
+    if (yb < 20) {
+        if (ya < 20) {
+            ok = 0;
+        } else {
+            dx = (int16_t)(xb - xa);
+            dy = (int16_t)(yb - ya);
+            t = (int16_t)(20 - ya);
+            xb = (int16_t)(xa + dx * t / dy);
+            yb = 20;
+        }
+    }
+    if (ok) {
+        neoGfxColour(c);
+        neoGfxSolid(0);
+        neoDrawLine(xa, ya, xb, yb);
+        if (ya == 20) {
+            neoDrawPixel(xa, ya);
+        }
+    }
+}
+
+/* .bsc Draw.Explosion (lines 1610-1647) - the pixelated renderer; Phase 5b. */
+void render_draw_explosion(uint8_t n)
+{
+    (void)n;
+}
+
 void render_redraw_dynamic(void)
 {
     /* Phase 6: repaint live trails, explosions and the crosshair after a
