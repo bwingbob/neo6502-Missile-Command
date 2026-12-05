@@ -19,5 +19,8 @@ storage/HIGS
 *.lst
 *.s
 
+# ...except the published distribution copy
+!dist/msl-cmd/mc.neo
+
 # C port runtime profile output (MC_PROFILE builds)
 storage/PROFILE.DAT
