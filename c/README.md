@@ -205,8 +205,9 @@ the arcade ROM):
 - ABMs pass through incoming missiles and explode at the position targeted
   when fired; the explosions destroy nearby enemies. Blasts are the arcade's
   octagonal rings: 28 radius steps (0→13→0 native, playfield-scaled to 16),
-  one step every 5 frames (each of the 20 slots updates one set of 4 per
-  frame), so a blast lives ~2.33 s and kills inside its current radius band.
+  one step every ~5 frames (4 blasts update per frame in a round-robin
+  over all 20 slots; the port's rolling cursor never skips a slot even
+  when the update pass hits its deadline), so a blast lives ~2.33 s and kills inside its current radius band.
   One deliberate deviation: the arcade only collision-tests the set of 4
   blasts updated each frame (its own documented "missiles can sneak
   through" quirk, harmless at its 1 px/frame missile speed); the port tests
@@ -337,8 +338,10 @@ its kind-0/1 sections remain valid parity references.
 
 The arcade draws each blast as a filled octagon built from one-pixel ring
 outlines that expand to radius 13 native px and collapse, walking its
-28-entry radius table one step per explosion update (a set of 4 of the 20
-slots updates per frame, so one step every 5 frames → a blast lasts
+28-entry radius table one step per explosion update (4 blasts update per
+frame in a round-robin over all 20 slots - the port uses a rolling
+cursor, so the per-pass deadline can slow the rotation but never skip a
+slot; one step every ~5 frames → a blast lasts
 ~2.33 s). Rings paint while expanding and erase while shrinking; the
 collision band is the current radius (the port keeps a small margin:
 hit = r+5). The .bsc drew solid pink boxes growing to 56 px and expiring
@@ -475,6 +478,9 @@ directly). Results that must survive a screen transition are written under
 | `smarttest.c` | Smart sprite head tracking, arcade dodge deviation, no trail. |
 | `targettest.c` | Arcade target selection and the speed table/full-speed rule: spread, solo city, base-only, 3-city cap, double-ups, per-wave velocities. |
 | `expltest.c` | Blast fill/erase: solid octagon disc, exact boundary, shrink erase. |
+| `groundprobe.c` | Ground blast through the real update path: disc painted, shrink erases the outer band, expiry restores band + city. |
+| `slotfreeze.c` | Blast round-robin covers all 20 slots (the slots 10-19 freeze regression). |
+| `costprobe.c` | Blast update cost and the real pass-budget rotation length. |
 | `limittest.c` | Explosion-slot limit: 20 slots live, oldest-slot reuse walks the full current limit. |
 
 ## Verification

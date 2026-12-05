@@ -55,6 +55,7 @@ uint8_t   g_abmOverloadLimit = ABM_SLOTS;
 uint8_t   g_fireGateOff;
 int16_t   g_expNew = -1;
 uint32_t  g_expSerial;
+uint8_t   g_expCursor;          /* blast round-robin cursor (all 20 slots) */
 uint16_t  g_overloadCount;
 
 /* MC_DEBUG event stream; written by entities.c, printed by harnesses. */

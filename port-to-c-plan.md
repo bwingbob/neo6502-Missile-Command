@@ -1219,6 +1219,58 @@ radius).
 
 
 
+## Phase 27 - Stuck-blast fix: slot rotation + dead paint path - **DONE**
+
+The user reported blasts "still not rendering correctly - they render
+after the kill, then do not shrink and disappear; they stay in place
+until something else overwrites them".  Two independent root causes,
+both found with probes before touching code:
+
+- **Slots 10..19 never updated.**  The update schedule was the .bsc's
+  five-parity selection (i = (k+turn5)%5*2 + parity), which only ever
+  reaches slots 0..9 - the .bsc had 10 explosion slots, the port has
+  the arcade's 20.  slotfreeze proved it: after 300 frames slots 10/11
+  were still alive/age 0 while slots 0/5 had expired.  Blasts created
+  past 10 concurrent alive stayed on screen until slot eviction
+  overwrote them - exactly the report.
+  Fix: the arcade's round-robin (rev 3 $546f area): 4 blasts update per
+  frame via a rolling cursor over all EXP_SLOTS slots, advanced past
+  every slot actually taken, so the pass deadline can slow the rotation
+  but never skip a slot.  costprobe measured the real in-game rotation
+  under the +2 cs pass budget: 7 frames (a blast's 28-step sequence
+  runs in 7 catch-up updates, so ~3-4 s wall; the arcade's own wall
+  time is 2.33 s at 60 fps).
+- **The direct paint path was dead code (Phase 26 regression).**  The
+  Phase 26 "lastr" fix moved the .radius update BEFORE the paint
+  branch, whose guard compared r != .radius - always false.  Blasts
+  then only ever reached the screen through the deferred redraw pass
+  (rendered late, at whatever the current radius was), never painted
+  the expansion, and never shrank on screen.  groundprobe caught it:
+  M1 (centre painted mid-shrink) read 0 while the scenery probes
+  passed trivially because nothing had ever been painted.  Fix: the
+  paint guard compares against lastr - the radius actually on screen.
+
+Also carried over from the .bsc Clear.Explosion.Frame/Area behaviour,
+dropped in the Phase 25 rewrite: the black erase now repairs the
+status strip (status.dirty when the bbox reaches y < 20) and restores
+the ground band/cities when it reaches the strip, on both the shrink
+erase and the expiry erase (blast_repair_erase helper).
+
+Numbers: a real blast update costs ~0.33 cs (costprobe part A); the
+maintained-load bench is 34.65 cs/cycle with painting live (4 blast
+updates/cycle under the new schedule vs 2-3 before; the 24.54 reading
+in between was measuring the dead paint path).  The deferred redraw
+drain coalesces per frame, so shrink bursts cost one full dynamic
+repaint per frame, not per step.
+
+Verified: groundprobe (5 pixel probes + mid-shrink screenshot: discs
+shrinking into the band, cities/base intact), slotfreeze (uniform
+progression + clean expiry across slots 0/5/10/11), exptest (kills at
+frame 1, deaths at frames 31-32, all slots expire - run window
+extended to 40 frames), expltest, limittest, abmtest, enetest,
+smarttest, planetest, targettest, soundtest, flowtest, costprobe,
+benchtest, and the in-game regression (HI 44765 intact).
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

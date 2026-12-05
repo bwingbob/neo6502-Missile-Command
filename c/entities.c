@@ -1661,30 +1661,66 @@ void entities_update_flyers(void)
  * for ground blasts, restores the band/cities the rings overlapped. */
 void render_blast_fill(int16_t x, int16_t y, int16_t radius, uint8_t colour);
 
+/* Repair what a black erase of the disc radius r at slot i punched:
+ * the status strip when the bbox reaches y < 20 (the .bsc's
+ * status.dirty, Clear.Explosion.Area line 1935 / Frame line 1968) and
+ * the ground band/cities when it reaches the ground strip (the .bsc
+ * Restore.Scenery.Band).  Called for both the shrink erase and the
+ * expiry erase. */
+static void blast_repair_erase(uint8_t i, uint8_t r)
+{
+    int16_t x1 = (int16_t)(g_explosions[i].x - r - 1);
+    int16_t x2 = (int16_t)(g_explosions[i].x + r + 1);
+    int16_t y1 = (int16_t)(g_explosions[i].y - r - 1);
+    int16_t y2 = (int16_t)(g_explosions[i].y + r + 1);
+
+    if (x1 < 0) {
+        x1 = 0;
+    }
+    if (x2 > 319) {
+        x2 = 319;
+    }
+    if (y1 < 0) {
+        y1 = 0;
+    }
+    if (y2 > 239) {
+        y2 = 239;
+    }
+    if (y1 < 20) {
+        g_statusDirty = 1;
+    }
+    if (y2 >= 190) {
+        scenery_restore_band(x1, y1, x2, y2);
+    }
+}
+
 void entities_update_explosions(void)
 {
     uint8_t k;
     uint8_t i;
 
-    /* The round-robin branch was opt-in Stage 3 and is not ported; the
-     * .bsc default is this five-parity schedule.  Radius growth follows
-     * the arcade's expl_radii table: the entry index advances once per
-     * explosion update, and the drawn band steps from the previous
-     * table radius to the new one (paint expanding, erase shrinking).
-     * The per-update radii live in g_expRadiiPx (playfield-scaled). */
-    for (k = 0; k < 5; ++k) {
-        uint8_t n;
+    /* The arcade's blast schedule (rev 3 $546f area): 4 explosions
+     * update per frame in a round-robin over all EXP_SLOTS slots.
+     * The .bsc default schedule (i = n*2 + parity, 10 slots) only ever
+     * reached slots 0..9 - with the port's arcade EXP_SLOTS = 20 the
+     * blasts created in slots 10..19 never advanced and stayed on
+     * screen until something else overwrote them (the playtest
+     * report).  The cursor advances past every slot actually taken, so
+     * the pass deadline can slow the rotation but never skip slots.
+     * Radius growth follows the arcade's expl_radii table: the entry
+     * index advances once per explosion update, and the drawn band
+     * steps from the previous table radius to the new one (paint
+     * expanding, erase shrinking).  The per-update radii live in
+     * g_expRadiiPx (playfield-scaled). */
+    for (k = 0; k < 4; ++k) {
         uint8_t i;
         uint8_t age;
 
         if (neoGetTimer32() >= g_sim.end) {
             break;              /* .bsc line 2063: pass deadline         */
         }
-        n = (uint8_t)(k + g_sim.turn5);
-        if (n > 4) {
-            n = (uint8_t)(n - 5);
-        }
-        i = (uint8_t)(n * 2 + g_sim.parity);
+        i = g_expCursor;
+        g_expCursor = (uint8_t)((g_expCursor + 1) % EXP_SLOTS);
 
         if (g_explosions[i].alive) {
             uint8_t lastr;
@@ -1732,51 +1768,37 @@ void entities_update_explosions(void)
                 g_expActive -= 1;
                 /* Erase the last painted disc exactly (the end of the
                  * sequence has collapsed to radius 0, which would
-                 * erase nothing), and for ground blasts restore the
-                 * band/cities the rings overlapped. */
+                 * erase nothing), then repair the status strip and
+                 * ground band the erase reached. */
                 render_blast_fill(g_explosions[i].x, g_explosions[i].y,
                                   lastr, 0);
-                if (g_explosions[i].y + lastr >= 190) {
-                    int16_t x1 = (int16_t)(g_explosions[i].x - lastr - 1);
-                    int16_t x2 = (int16_t)(g_explosions[i].x + lastr + 1);
-                    int16_t y1 = (int16_t)(g_explosions[i].y - lastr - 1);
-                    int16_t y2 = (int16_t)(g_explosions[i].y + lastr + 1);
-
-                    if (x1 < 0) {
-                        x1 = 0;
-                    }
-                    if (x2 > 319) {
-                        x2 = 319;
-                    }
-                    if (y1 < 20) {
-                        y1 = 20;
-                    }
-                    if (y2 > 239) {
-                        y2 = 239;
-                    }
-                    scenery_restore_band(x1, y1, x2, y2);
-                }
+                blast_repair_erase(i, lastr);
                 /* The black erase punches holes in overlapping trails
                  * and blasts; the deferred pass repaints them. */
                 entities_request_redraw();
                 park_explosion(i);
             } else {
-                uint8_t r = g_expRadiiPx[age];
-
                 /* Blast fill: repaint the disc at the new radius (the
                  * grouped rects are idempotent over the interior, so
-                 * expansion and shrink both land correctly). */
-                if (r != g_explosions[i].radius) {
-                    uint8_t oldr = g_explosions[i].radius;
+                 * expansion and shrink both land correctly).  Compare
+                 * against LASTR - the radius that is on screen - NOT
+                 * against the just-updated .radius (which equals r
+                 * here; comparing against it is always false and made
+                 * the whole direct paint path dead code: blasts then
+                 * only ever appeared via the deferred redraw pass, at
+                 * whatever the current radius was, and never shrank -
+                 * the playtest report). */
+                uint8_t r = g_expRadiiPx[age];
 
-                    g_explosions[i].radius = r;
-                    if (r < oldr) {
+                if (r != lastr) {
+                    if (r < lastr) {
                         /* Shrink: erase the outer band exactly, then
                          * repaint the smaller disc.  The erase punches
-                         * holes in overlapping dynamics; the deferred
-                         * pass repairs them. */
+                         * holes in the status strip, ground band and
+                         * overlapping dynamics - repair and repaint. */
                         render_blast_fill(g_explosions[i].x,
-                                          g_explosions[i].y, oldr, 0);
+                                          g_explosions[i].y, lastr, 0);
+                        blast_repair_erase(i, lastr);
                         entities_request_redraw();
                     }
                     if (r > 0) {

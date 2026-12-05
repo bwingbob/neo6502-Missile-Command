@@ -185,6 +185,7 @@ extern uint8_t   g_fireGateOff;         /* harness bypass for the arcade
                                          * fixed-load benches)             */
 extern int16_t   g_expNew;              /* .bsc exp.new (-1 = none)        */
 extern uint32_t  g_expSerial;           /* .bsc exp.serial                 */
+extern uint8_t   g_expCursor;           /* blast round-robin cursor        */
 extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */
 
 /* Flying jet and saucer (Phase 11 enhancement, beyond .bsc parity; the

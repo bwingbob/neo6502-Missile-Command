@@ -532,8 +532,11 @@ void render_redraw_dynamic(void)
     }
     for (i = 0; i < EXP_SLOTS; ++i) {
         if (g_explosions[i].alive) {
+            /* .radius is the painted state (create seeds it to the
+             * sequence's first real radius; the update keeps them in
+             * step), so the repaint matches what is on screen. */
             render_blast_fill(g_explosions[i].x, g_explosions[i].y,
-                              g_expRadiiPx[g_explosions[i].age], 14);
+                              g_explosions[i].radius, 14);
             if (g_mousePresent) {
                 input_read_mouse();
             }

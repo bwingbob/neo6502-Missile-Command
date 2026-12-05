@@ -14,6 +14,9 @@
  *   rows 9-20  C<f> <a,r,al> x3          f = 2..24 step 2
  *   row  21    K <f>:<enemy> ...        kills, accumulated
  *   row  22    D <f>:<slot> ...         explosion deaths, accumulated
+ *                                        (the round-robin blast schedule
+ *                                        puts them at f=31+; the run
+ *                                        goes to 40 to capture them)
  *   row  23    ACTIVE <n>
  *   row  24    DONE
  */
@@ -68,7 +71,7 @@ int main(void)
     }
     g_enemyN = 7;
 
-    for (f = 1; f <= 24; ++f) {
+    for (f = 1; f <= 40; ++f) {
         uint8_t wasExp[EXP_SLOTS];
         uint8_t wasEnemy[MAX_ENEMIES];
         g_sim.parity ^= 1;
