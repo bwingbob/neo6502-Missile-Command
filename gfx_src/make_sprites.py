@@ -184,6 +184,14 @@ def build_16(path):
     p += [(4, 10, YELLOW), (8, 10, YELLOW), (12, 10, YELLOW)]
     draw_16(d, 15, p)
 
+    # $90 - smart missile head: the arcade's downward half-diamond in
+    # magenta (palette 5, the smart-trail colour), pixel shape measured
+    # from the user's arcade capture at ~35 s (10 wide tapering 6, 2).
+    p = rect_pts(3, 5, 12, 6, MAGENTA)          # flat top
+    p += rect_pts(5, 7, 10, 8, MAGENTA)         # taper
+    p += rect_pts(7, 9, 8, 10, MAGENTA)         # point
+    draw_16(d, 16, p)
+
     im.save(path)
 
 

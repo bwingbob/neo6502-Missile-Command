@@ -514,7 +514,7 @@ is kept as a regression tool until the Phase 9 cleanup.
   SOURCES list and cost nothing in the shipped binary. Each is a
   standalone main(); build them by swapping the SOURCES list entry.
 - **Skill docs updated**: NeoBasic proc-variables-are-global trap, the
-  ^ negative-base Out Of Range, str\$ float padding, and the
+  ^ negative-base Out Of Range, str$ float padding, and the
   include-main.c statics pattern in the C skill's testing notes.
 - **Final regression**: title -> wave -> ESC flow asserted (title
   texts including the loaded `HIGH SCORE 17010` from the restored
@@ -621,11 +621,30 @@ and each drops one MIRV at a random point if not shot down first.
   calling entities_update_explosions directly (deadline 0 breaks out
   immediately); console prints do not survive wave transitions -
   results files in storage/ are the robust channel.
+- **Smart missile sprite head (playtest follow-up)**: the arcade's
+  smart missile is a magenta downward half-diamond (pixel shape
+  measured from the user's capture at ~35 s: 10 wide tapering 6, 2).
+  Added as bank image $90 (17 sprites now, 2432 bytes; the first 16
+  are byte-identical, only the count byte changed).  The .bsc
+  optimization had replaced the old sprite version's head with a
+  plain line; the C port keeps the trail line and rides sprite slot
+  3+n (firmware supports 128 slots) over the moving head, hiding it
+  in park_enemy and at wave start.  Verified by c/smarttest.c
+  (sprite position readback tracks the head over 8 updates:
+  P1=152,86) and the posed screenshot showing the half-diamond on
+  the trail tip.
+  - Quirk learned: neoSpritePos read back in the SAME frame as the
+    sprite set returns -1,-1 (the sprite state commits at frame
+    render); later reads are correct.
+- **Highscore load 16-bit wrap (found by playtest)**: the user's real
+  38450 save read back as HI -27086 - atoi is 16-bit in cc65.  The
+  load now uses atol.  (The .bsc's val() on a text number is fine;
+  this was a C-port-only bug.)
 - **Art provenance**: the user provided a 69 s arcade capture
   (gfx_src/atari000.avi); a full-frame scan (gfx_src/scan.py, compact
   horizontally-moving sky blobs) found NO jet or saucer in it - the
   waves played are too early (trails, explosions, smart-bomb markers
-  and the bonus-city tally only).  The \/\ art is a first pass
+  and the bonus-city tally only).  The $8E/$8F art is a first pass
   from the arcade look (white jet with swept wings + cyan cockpit,
   white-dome saucer with grey hull and yellow lights); swap in real
   captures later by editing make_sprites.py and re-running it plus

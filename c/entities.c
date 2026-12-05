@@ -418,6 +418,9 @@ static void park_enemy(uint8_t n)
     g_enemies[n].drawnY = -999;
     g_enemies[n].drawnImg = -1;
     g_enemies[n].dodgeDir = 0;
+    /* Smart missiles ride sprite slot 3+n (see Update.Enemies); hide
+     * it whatever the slot was - hiding an unused slot is harmless. */
+    neoSpriteHide((uint8_t)(3 + n));
 }
 
 /* .bsc Add.Enemy.Vertex (lines 556-577): record a bend point, rejecting
@@ -991,6 +994,15 @@ void entities_update_enemies(void)
                     }
                     g_enemies[i].drawnX = ix;
                     g_enemies[i].drawnY = iy;
+                }
+                /* Smart missile head rides a sprite (Phase 11: the
+                 * .bsc optimization dropped the old sprite version's
+                 * head sprite for a plain line; the arcade marker is
+                 * the magenta half-diamond $90).  The trail line
+                 * underneath is unchanged. */
+                if (g_enemies[i].kind == 2) {
+                    neoSpriteSet((uint8_t)(3 + i), ix, iy,
+                                 IMG_SMART, 0, NEO_ANCHOR_C);
                 }
                 if (g_wave >= 2 && g_waveMirvSplit == 0 &&
                     g_enemies[i].kind == 0) {

@@ -160,6 +160,7 @@ extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */
                                 * after playtest feedback)             */
 #define IMG_JET         0x8E   /* 16x16 sprite, drawn facing right       */
 #define IMG_SAUCER      0x8F
+#define IMG_SMART       0x90   /* smart missile head: arcade half-diamond */
 
 typedef struct {
     uint8_t  alive;

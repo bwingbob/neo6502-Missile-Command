@@ -141,6 +141,7 @@ static void game_start_wave(void)
         g_enemies[i].drawnY = -999;
         g_enemies[i].drawnImg = -1;
         g_enemies[i].dodgeDir = 0;
+        neoSpriteHide((uint8_t)(3 + i));    /* smart-missile head sprite */
     }
     g_enemyN = 0;
     for (i = 0; i < ABM_SLOTS; ++i) {
@@ -233,7 +234,9 @@ static void highscore_load(void)
         return;
     }
     if (fgets(line, sizeof(line), f) != NULL) {
-        g_highscore = (int32_t)atoi(line);
+        /* atoi is 16-bit in cc65; a score past 32767 wrapped negative
+         * (observed with a real 38450 save).  atol is 32-bit. */
+        g_highscore = atol(line);
     }
     fclose(f);
 }
