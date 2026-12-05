@@ -1230,10 +1230,10 @@ void entities_flyers_schedule(void)
     }
     g_flyers[FLYER_JET].delay =
         (g_wave >= 2 && (rand() & 1) == 0)
-            ? (uint16_t)(60 + rand() % 340) : 0;
+            ? (uint16_t)(20 + rand() % 100) : 0;
     g_flyers[FLYER_SAUCER].delay =
         (g_wave >= 2 && (rand() & 3) == 0)
-            ? (uint16_t)(120 + rand() % 340) : 0;
+            ? (uint16_t)(30 + rand() % 130) : 0;
 }
 
 /* Spawn one flyer: random direction and altitude, random drop point. */

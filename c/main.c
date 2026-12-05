@@ -257,12 +257,24 @@ static void highscore_save(void)
 static void game_check_wave_end(void)
 {
     uint16_t total = (uint16_t)(g_waveToSpawn + g_smartToSpawn);
+    uint8_t f;
+    uint8_t flyerPending = 0;
+
+    /* A jet or saucer blocks the wave end while it is alive or still
+     * pending (its spawn delay has not elapsed) - the wave must not
+     * finish under an active flyer, and a scheduled flyer must get
+     * its pass even if the missiles resolve first. */
+    for (f = 0; f < FLYER_COUNT; ++f) {
+        if (g_flyers[f].alive || g_flyers[f].delay > 0) {
+            flyerPending = 1;
+        }
+    }
 
     /* .bsc Check.Wave.End (lines 2129-2135), extended by the Phase 11
      * flyers: a MIRV dropped by the jet or saucer must resolve (kill
      * or impact, splits included via g_waveSplitSpawned) before the
      * wave can end. */
-    if (g_waveSpawned >= total) {
+    if (flyerPending == 0 && g_waveSpawned >= total) {
         if (g_waveResolved >= (uint16_t)(total + g_waveSplitSpawned +
                                          g_wavePlaneSpawned)) {
             game_end_wave();

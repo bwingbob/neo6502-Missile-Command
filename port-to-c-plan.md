@@ -567,8 +567,9 @@ and each drops one MIRV at a random point if not shot down first.
 
 - **Behaviour** (c/entities.c flyers block + game.h state):
   - From wave 2, each wave schedules a jet (50% chance) and a saucer
-    (25%); both spawn after a random 60-400-cycle delay at a random
-    altitude (jet y 56-79 below, saucer y 26-37 above), random
+    (25%); both spawn after a random 20-120-cycle (jet) / 30-160-cycle
+    (saucer) delay - brought forward after playtest feedback - at a
+    random altitude (jet y 56-79 below, saucer y 26-37 above), random
     direction, random drop point x 40-279.
   - They move FLYER_SPEED (2 px) per update cycle; off-screen exits
     despawn.  Crossing dropX releases one kind-0 MIRV enemy at the
@@ -576,9 +577,13 @@ and each drops one MIRV at a random point if not shot down first.
     path), counted in g_wavePlaneSpawned.
   - Kill: same blast radius as enemies (explosion_hit_enemies), score
     100 x multiplier, chain explosion, bonus-city award, sprite hide.
-  - Wave-end gate extended: resolved >= total + splitSpawned +
-    planeSpawned, so the wave cannot end while a dropped MIRV (or its
-    splits) are live.  Flyers themselves are not wave obligations.
+  - Wave-end gate extended twice after playtest feedback: (1) a
+    dropped MIRV must resolve - resolved >= total + splitSpawned +
+    planeSpawned; (2) a flyer blocks the wave end while it is *alive
+    or still scheduled* (pending spawn delay), so the wave can never
+    finish under an active flyer and a scheduled flyer always gets
+    its pass even if the missiles resolve first.  Flyers themselves
+    are not wave obligations.
 - **Rendering**: firmware sprites (slots 1 and 2, images \/\),
   added to the bank via gfx_src/make_sprites.py (16 sprites, 2304
   bytes; the first 14 sprites are byte-identical, only the count byte
@@ -593,8 +598,9 @@ and each drops one MIRV at a random point if not shot down first.
     showing both sprites with the jet flipped to face left.
   - c/planeflow.c (results file, screen transitions wipe the console):
     through the REAL game_check_wave_end - W1=2 (wave end -> wave 2),
-    H=1 (held while the MIRV was pending), W2=3 (ended after it
-    resolved).
+    H=1 (held while the MIRV was pending), H2=1 (still held with the
+    MIRV resolved but a flyer alive - the playtest bug), W2=3 (ended
+    after the flyer left).
   - In-game regression: title -> z -> wave-1 playfield unchanged.
 - **Harness lessons**: cc65 needs forward declarations for statics
   used earlier (flyer_kill); g_sim.end must be disarmed in any harness

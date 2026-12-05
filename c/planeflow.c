@@ -32,6 +32,7 @@ int main(void)
 {
     uint8_t w1;
     uint8_t held;
+    uint8_t held2;
     uint8_t w2;
 
     neoSetTextColour(7, 0);
@@ -58,6 +59,14 @@ int main(void)
     game_check_wave_end();          /* -> End.Wave -> bonus -> wave 2 */
     w1 = g_wave;
 
+    /* Park any flyer the wave-2 schedule created (the harness never
+     * runs update_flyers, so a pending delay would block the gate
+     * forever). */
+    g_flyers[FLYER_JET].alive = 0;
+    g_flyers[FLYER_JET].delay = 0;
+    g_flyers[FLYER_SAUCER].alive = 0;
+    g_flyers[FLYER_SAUCER].delay = 0;
+
     /* Wave 2 with a flyer MIRV in the air: the gate must hold. */
     g_waveToSpawn = 2;
     g_smartToSpawn = 0;
@@ -68,8 +77,15 @@ int main(void)
     game_check_wave_end();
     held = (uint8_t)(g_wave == 2);
 
-    /* The MIRV resolves (killed): now the wave ends. */
+    /* The MIRV resolves, but a flyer is still crossing: the wave must
+     * STILL not end (the flyer itself blocks). */
     g_waveResolved = 3;
+    g_flyers[FLYER_JET].alive = 1;
+    game_check_wave_end();
+    held2 = (uint8_t)(g_wave == 2);
+
+    /* The flyer leaves the screen: now the wave ends. */
+    g_flyers[FLYER_JET].alive = 0;
     game_check_wave_end();
     w2 = g_wave;
 
@@ -78,14 +94,15 @@ int main(void)
     {
         FILE *f = fopen("PRESULT.TXT", "w");
         if (f != NULL) {
-            fprintf(f, "W1=%u H=%u W2=%u DONE\n",
-                    (unsigned)w1, (unsigned)held, (unsigned)w2);
+            fprintf(f, "W1=%u H=%u H2=%u W2=%u DONE\n",
+                    (unsigned)w1, (unsigned)held, (unsigned)held2,
+                    (unsigned)w2);
             fclose(f);
         }
     }
     neoSetCursor(0, 4);
-    printf("W1=%u H=%u W2=%u", (unsigned)w1, (unsigned)held,
-           (unsigned)w2);
+    printf("W1=%u H=%u H2=%u W2=%u", (unsigned)w1, (unsigned)held,
+           (unsigned)held2, (unsigned)w2);
     neoSetCursor(0, 5);
     printf("DONE");
 
