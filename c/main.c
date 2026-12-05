@@ -174,6 +174,11 @@ static void game_start_wave(void)
     g_waveMirvSplit = 0;
     g_nextSpawn = neoGetTimer32() + 50;
 
+    /* Flyers: each wave from wave 2 can schedule a jet and a saucer
+     * (random chance, random in-wave arrival time).  Also clears any
+     * flyer left over from the previous wave. */
+    entities_flyers_schedule();
+
     sfx_wave_start();               /* the wave-start jingle */
     ui_show_wave_intro();
     render_begin_playfield();
@@ -190,6 +195,7 @@ static void game_start(void)
     g_fireWas = 0;
     g_cityStartNewGame = 1;
     sounds_reset();
+    entities_flyers_reset();        /* hide the jet/saucer sprites */
     game_start_wave();
 }
 
@@ -252,9 +258,13 @@ static void game_check_wave_end(void)
 {
     uint16_t total = (uint16_t)(g_waveToSpawn + g_smartToSpawn);
 
-    /* .bsc Check.Wave.End (lines 2129-2135). */
+    /* .bsc Check.Wave.End (lines 2129-2135), extended by the Phase 11
+     * flyers: a MIRV dropped by the jet or saucer must resolve (kill
+     * or impact, splits included via g_waveSplitSpawned) before the
+     * wave can end. */
     if (g_waveSpawned >= total) {
-        if (g_waveResolved >= (uint16_t)(total + g_waveSplitSpawned)) {
+        if (g_waveResolved >= (uint16_t)(total + g_waveSplitSpawned +
+                                         g_wavePlaneSpawned)) {
             game_end_wave();
         }
     }
@@ -454,6 +464,7 @@ int main(void)
         PROF_SPAN(enemyCs, t0);
         g_prof.enemyCount += 1;
 #endif
+        entities_update_flyers();   /* jet/saucer drift, drops, despawn */
         if (g_mousePresent) {
             input_read_mouse();     /* .bsc line 287 */
         }

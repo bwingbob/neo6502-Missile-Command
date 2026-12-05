@@ -559,6 +559,61 @@ Deliberate enhancement beyond .bsc parity (the .bsc game is silent).
   - The engine wraps slide frequency through 100..1200 Hz, so a
     sustained slide tone repeats - ideal for the fall siren.
 
+## Phase 11 - Jet and saucer (Atari-arcade enhancement) - **DONE**
+
+Deliberate enhancement beyond .bsc parity (the .bsc has no flyers),
+per the user request: a jet bomber and a flying saucer cross the sky
+and each drops one MIRV at a random point if not shot down first.
+
+- **Behaviour** (c/entities.c flyers block + game.h state):
+  - From wave 2, each wave schedules a jet (50% chance) and a saucer
+    (25%); both spawn after a random 60-400-cycle delay at a random
+    altitude (jet y 56-79 below, saucer y 26-37 above), random
+    direction, random drop point x 40-279.
+  - They move FLYER_SPEED (2 px) per update cycle; off-screen exits
+    despawn.  Crossing dropX releases one kind-0 MIRV enemy at the
+    flyer position (reusing spawn_enemy_at + the proven wave-2 split
+    path), counted in g_wavePlaneSpawned.
+  - Kill: same blast radius as enemies (explosion_hit_enemies), score
+    100 x multiplier, chain explosion, bonus-city award, sprite hide.
+  - Wave-end gate extended: resolved >= total + splitSpawned +
+    planeSpawned, so the wave cannot end while a dropped MIRV (or its
+    splits) are live.  Flyers themselves are not wave obligations.
+- **Rendering**: firmware sprites (slots 1 and 2, images \/\),
+  added to the bank via gfx_src/make_sprites.py (16 sprites, 2304
+  bytes; the first 14 sprites are byte-identical, only the count byte
+  changed).  The sprite flip parameter is verified: the jet faces its
+  direction of travel (screenshot probe).  Sprites avoid all deferred-
+  repaint bookkeeping - the firmware composites them.
+- **Verified**:
+  - c/planetest.c (smoke-asserted S1=1 MV=-10 DR=1 EN=1 KS=250 W2=1
+    POSE DONE): schedule->spawn, movement, MIRV drop (one kind-0
+    enemy), blast kill (+100x2 flyer, +50 the just-dropped MIRV caught
+    in the same blast), wave accounting, and the posed screenshot
+    showing both sprites with the jet flipped to face left.
+  - c/planeflow.c (results file, screen transitions wipe the console):
+    through the REAL game_check_wave_end - W1=2 (wave end -> wave 2),
+    H=1 (held while the MIRV was pending), W2=3 (ended after it
+    resolved).
+  - In-game regression: title -> z -> wave-1 playfield unchanged.
+- **Harness lessons**: cc65 needs forward declarations for statics
+  used earlier (flyer_kill); g_sim.end must be disarmed in any harness
+  calling entities_update_explosions directly (deadline 0 breaks out
+  immediately); console prints do not survive wave transitions -
+  results files in storage/ are the robust channel.
+- **Art provenance**: the user provided a 69 s arcade capture
+  (gfx_src/atari000.avi); a full-frame scan (gfx_src/scan.py, compact
+  horizontally-moving sky blobs) found NO jet or saucer in it - the
+  waves played are too early (trails, explosions, smart-bomb markers
+  and the bonus-city tally only).  The \/\ art is a first pass
+  from the arcade look (white jet with swept wings + cyan cockpit,
+  white-dome saucer with grey hull and yellow lights); swap in real
+  captures later by editing make_sprites.py and re-running it plus
+  makeimg.
+- **Flyer speed note**: FLYER_SPEED is per update cycle (per frame),
+  not per sim tick - about 50 px/s at the usual ~25 fps, ~6.5 s to
+  cross.  Cosmetic pacing, tuned by one constant.
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

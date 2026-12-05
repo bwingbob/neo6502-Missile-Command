@@ -161,6 +161,29 @@ def build_16(path):
         pts += rect_pts(7, 7, 8, 8, WHITE)
         draw_16(d, 10 + i, pts)
 
+    # $8E - jet bomber (drawn facing right; flipped in flight for
+    # right-to-left).  First pass from the arcade original's look: a
+    # small white aircraft with swept wings and a cyan cockpit.
+    p = rect_pts(2, 4, 3, 8, WHITE)             # tail fin
+    p += rect_pts(1, 8, 14, 9, WHITE)           # fuselage + nose
+    p += rect_pts(13, 7, 15, 8, WHITE)          # nose top
+    p += [(10, 7, CYAN)]                        # cockpit
+    p += line_pts(6, 10, 9, 12, LGREY)          # main wing sweep
+    p += rect_pts(7, 11, 10, 12, LGREY)         # wing
+    p += rect_pts(3, 10, 5, 10, LGREY)          # tailplane
+    draw_16(d, 14, p)
+
+    # $8F - flying saucer: solid white dome on a grey hull with
+    # yellow lights.
+    p = [(x, y, WHITE) for (x, y, _) in ring_pts(8, 9, 4, WHITE)
+         if y <= 9]                             # dome outline
+    p += rect_pts(5, 6, 10, 8, WHITE)           # dome fill
+    p += rect_pts(3, 9, 12, 11, LGREY)          # hull
+    p += rect_pts(2, 10, 13, 10, LGREY)         # hull rim
+    p += rect_pts(4, 11, 11, 11, CYAN)          # hull band
+    p += [(4, 10, YELLOW), (8, 10, YELLOW), (12, 10, YELLOW)]
+    draw_16(d, 15, p)
+
     im.save(path)
 
 

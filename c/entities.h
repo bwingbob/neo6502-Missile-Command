@@ -97,4 +97,11 @@ void entities_spawn_enemy_at(uint8_t i, uint8_t kind, uint8_t target,
  * area and restore scenery.  Real since 5b. */
 void entities_clear_explosion_area(uint8_t n);
 
+/* Flying jet and saucer (Phase 11 enhancement, not in the .bsc).  See
+ * game.h for the state.  All three are driven from main.c's update
+ * cycle and the wave flow. */
+void entities_flyers_reset(void);           /* hide sprites, park slots */
+void entities_flyers_schedule(void);        /* per-wave spawn chance    */
+void entities_update_flyers(void);          /* move, drop, despawn      */
+
 #endif /* ENTITIES_H */

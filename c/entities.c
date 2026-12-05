@@ -1129,6 +1129,8 @@ void entities_clear_explosion_area(uint8_t n)
 
 /* Ground-level explosions (city/base impacts) cannot hit anything; the
  * benchmark bypass in .bsc is not ported. */
+static void flyer_kill(uint8_t n);
+
 static void explosion_hit_enemies(uint8_t j)
 {
     uint8_t e;
@@ -1145,6 +1147,9 @@ static void explosion_hit_enemies(uint8_t j)
         skip = 1;
     }
     if (skip == 0) {
+        Flyer *fj;
+        uint8_t fi;
+
         h = (int16_t)g_explosions[j].hit;
         h2 = g_explosions[j].hit2;
         ex = g_explosions[j].x;
@@ -1164,6 +1169,174 @@ static void explosion_hit_enemies(uint8_t j)
                 }
             }
         }
+        /* The jet and saucer die by the same blast radius. */
+        for (fi = 0; fi < FLYER_COUNT; ++fi) {
+            fj = &g_flyers[fi];
+            if (fj->alive) {
+                dx = (int32_t)fj->x - ex;
+                if (dx >= -h && dx <= h) {
+                    dy = (int32_t)fj->y - ey;
+                    d2 = dx * dx + dy * dy;
+                    if (d2 <= (int32_t)h2) {
+                        flyer_kill(fi);
+                        if (g_mousePresent) {
+                            input_read_mouse();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Flying jet and saucer (Phase 11 enhancement, not in the .bsc)        */
+/*                                                                      */
+/* Each wave from wave 2 can schedule a jet (50%) and a saucer (25%).    */
+/* They cross at a fixed altitude in a random direction; at a random     */
+/* point they drop one MIRV (an ordinary kind-0 enemy, which later       */
+/* splits into 3 via the proven wave-2 path) unless shot down first.     */
+/* Rendering uses firmware sprite slots 1 and 2 with bank images $8E    */
+/* and $8F, so no deferred-repaint bookkeeping is needed.               */
+/* ------------------------------------------------------------------ */
+
+Flyer     g_flyers[FLYER_COUNT];
+uint16_t  g_wavePlaneSpawned;
+
+void entities_flyers_reset(void)
+{
+    uint8_t i;
+
+    for (i = 0; i < FLYER_COUNT; ++i) {
+        g_flyers[i].alive = 0;
+        g_flyers[i].dropped = 0;
+        g_flyers[i].delay = 0;
+        neoSpriteHide((uint8_t)(1 + i));    /* sprite slots 1 and 2 */
+    }
+    g_wavePlaneSpawned = 0;
+}
+
+/* Per-wave schedule: jet 50%, saucer 25%, both from wave 2, spawning
+ * after a random delay so they do not always arrive at the wave start. */
+void entities_flyers_schedule(void)
+{
+    uint8_t i;
+
+    g_wavePlaneSpawned = 0;
+    for (i = 0; i < FLYER_COUNT; ++i) {
+        g_flyers[i].alive = 0;
+        g_flyers[i].dropped = 0;
+        neoSpriteHide((uint8_t)(1 + i));
+    }
+    g_flyers[FLYER_JET].delay =
+        (g_wave >= 2 && (rand() & 1) == 0)
+            ? (uint16_t)(60 + rand() % 340) : 0;
+    g_flyers[FLYER_SAUCER].delay =
+        (g_wave >= 2 && (rand() & 3) == 0)
+            ? (uint16_t)(120 + rand() % 340) : 0;
+}
+
+/* Spawn one flyer: random direction and altitude, random drop point. */
+static void flyer_spawn(uint8_t n)
+{
+    Flyer *f = &g_flyers[n];
+
+    f->dir = (uint8_t)(rand() & 1);
+    if (f->dir == 0) {
+        f->x = 8;
+    } else {
+        f->x = 312;
+    }
+    f->dropX = (int16_t)(40 + rand() % 240);
+    /* Jet below, saucer above; both inside the no-trail sky band
+     * (trails skip y < 20) and clear of the wave text row. */
+    f->y = (n == FLYER_JET) ? (int16_t)(56 + rand() % 24)
+                            : (int16_t)(26 + rand() % 12);
+    f->alive = 1;
+    f->dropped = 0;
+    neoSpriteSet((uint8_t)(1 + n), f->x, f->y,
+                 (uint8_t)((n == FLYER_JET) ? IMG_JET : IMG_SAUCER),
+                 f->dir,                       /* flip for right-to-left */
+                 NEO_ANCHOR_C);
+}
+
+/* A flyer releases its MIRV: an ordinary kind-0 enemy falling from the
+ * flyer's position.  It counts against the wave-end threshold so the
+ * wave cannot finish while the MIRV (or its later splits) are live. */
+static void flyer_drop_mirv(uint8_t n)
+{
+    Flyer *f = &g_flyers[n];
+    uint8_t i;
+    uint8_t t;
+    int16_t tx;
+
+    for (i = 0; i < MAX_ENEMIES; ++i) {
+        if (g_enemies[i].alive == 0) {
+            t = spawn_target((uint8_t)(rand() % 7));
+            tx = (t < 6) ? g_cityX[t] : 160;
+            entities_spawn_enemy_at(i, 0, t, tx, f->x, f->y);
+            sfx_enemy_fall((uint16_t)((GROUND_Y - f->y) * 1024u /
+                                      (uint16_t)g_enemies[i].vy));
+            g_wavePlaneSpawned += 1;
+            f->dropped = 1;
+            return;
+        }
+    }
+    /* No free enemy slot: the MIRV is not spawned; the flyer continues
+     * and may drop later (dropX is re-aimed past the screen edge). */
+    f->dropX = (f->dir == 0) ? 400 : -80;
+}
+
+/* Explosion kill: 100 x multiplier (same for jet and saucer), the same
+ * boom chain as Destroy.Enemy.  Called from explosion_hit_enemies with
+ * the explosion's hit radius already computed. */
+static void flyer_kill(uint8_t n)
+{
+    Flyer *f = &g_flyers[n];
+
+    f->alive = 0;
+    neoSpriteHide((uint8_t)(1 + n));
+    g_score += 100 * g_multiplier;
+    g_statusDirty = 1;
+    entities_award_bonus_cities();
+    entities_create_explosion(f->x, f->y);
+}
+
+void entities_update_flyers(void)
+{
+    uint8_t i;
+
+    for (i = 0; i < FLYER_COUNT; ++i) {
+        Flyer *f = &g_flyers[i];
+
+        if (f->alive == 0) {
+            if (f->delay > 0) {
+                f->delay -= 1;
+                if (f->delay == 0) {
+                    flyer_spawn(i);
+                }
+            }
+            continue;
+        }
+
+        f->x += (f->dir == 0) ? FLYER_SPEED : -FLYER_SPEED;
+
+        /* Drop the MIRV when the pre-aimed point is crossed. */
+        if (f->dropped == 0) {
+            if ((f->dir == 0 && f->x >= f->dropX) ||
+                (f->dir == 1 && f->x <= f->dropX)) {
+                flyer_drop_mirv(i);
+            }
+        }
+
+        if ((f->dir == 0 && f->x > 328) || (f->dir == 1 && f->x < -8)) {
+            f->alive = 0;               /* crossed the sky, gone */
+            neoSpriteHide((uint8_t)(1 + i));
+            continue;
+        }
+        neoSpriteSet((uint8_t)(1 + i), f->x, f->y,
+                     (uint8_t)((i == FLYER_JET) ? IMG_JET : IMG_SAUCER),
+                     f->dir, NEO_ANCHOR_C);
     }
 }
 

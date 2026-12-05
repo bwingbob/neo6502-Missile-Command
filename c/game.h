@@ -148,6 +148,31 @@ extern int16_t   g_expNew;              /* .bsc exp.new (-1 = none)        */
 extern uint32_t  g_expSerial;           /* .bsc exp.serial                 */
 extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */
 
+/* Flying jet and saucer (Phase 11 enhancement, beyond .bsc parity; the
+ * .bsc game has none).  Each crosses the sky once per wave at a fixed
+ * altitude in a random direction and drops one MIRV at a random point
+ * if not shot down first. */
+#define FLYER_JET       0
+#define FLYER_SAUCER    1
+#define FLYER_COUNT     2
+#define FLYER_SPEED     2      /* px per update cycle (~4 cs per tick)   */
+#define IMG_JET         0x8E   /* 16x16 sprite, drawn facing right       */
+#define IMG_SAUCER      0x8F
+
+typedef struct {
+    uint8_t  alive;
+    uint8_t  dir;          /* 0 = left-to-right, 1 = right-to-left   */
+    uint8_t  dropped;      /* its MIRV is away                       */
+    int16_t  x;
+    int16_t  y;
+    int16_t  dropX;        /* MIRV drops when this x is crossed      */
+    uint16_t delay;        /* cycles until spawn (0 = unscheduled)   */
+} Flyer;
+
+extern Flyer     g_flyers[FLYER_COUNT];
+extern uint16_t  g_wavePlaneSpawned;    /* dropped MIRVs pending resolution */
+
+
 /* MC_DEBUG event stream (frame,kind,slot notes; harness/oracle parity). */
 extern char       g_dbgEvents[100];
 
