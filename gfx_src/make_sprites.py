@@ -207,8 +207,9 @@ def build_16(path):
 
 
 def build_32(path):
-    # Keep a blank 32x32 sheet in the build: makeimg expects the file, but the
-    # game no longer uses 32x32 sprites.
+    # Blank 32x32 sheet: makeimg expects the file, but the game renders
+    # blasts as bitmap fills (render.c), not 32x32 sprites - this
+    # firmware build composites 32x32 sprites at the wrong size.
     im, d, _ = new_sheet(32, 4)
     im.save(path)
 

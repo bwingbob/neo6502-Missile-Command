@@ -788,7 +788,6 @@ void entities_create_explosion(int16_t x, int16_t y)
         }
         g_explosions[oldest].alive = 0;
         g_expActive -= 1;
-        entities_clear_explosion_area(oldest);   /* Phase 5b            */
         g_expNew = (int16_t)oldest;
     }
     slot = (uint8_t)g_expNew;
@@ -808,12 +807,12 @@ void entities_create_explosion(int16_t x, int16_t y)
                                      * band at max radius */
     g_explosions[slot].hit2 = (uint16_t)(18 * 18);
     g_explosions[slot].dodge2 = (uint16_t)(18 * 18);
-    g_explosions[slot].drawn = -1;
     g_explosions[slot].lastTick = (int16_t)g_sim.clock;
     g_expSerial += 1;
     g_explosions[slot].order = g_expSerial;
     g_expActive += 1;
-    render_draw_explosion(slot);
+    /* Nothing to draw yet: the sequence starts at radius 0; the first
+     * update paints the disc. */
 }
 
 /* ------------------------------------------------------------------ */
@@ -1420,140 +1419,11 @@ const uint8_t g_expRadiiPx[EXP_SEQ_END + 2] = {
     16, 14, 12, 11, 10, 8, 7, 6, 5, 4, 2, 1, 0, 0, 0
 };
 
-/* The octagon ring band from radius a to b (paint/erase), shared by
- * the draw and clear paths. */
-void render_explosion_band(int16_t x, int16_t y, int16_t a, int16_t b);
-/* ------------------------------------------------------------------ */
-
 /* .bsc Park.Explosion (line 658). */
 static void park_explosion(uint8_t i)
 {
-    g_explosions[i].drawn = -1;
+    (void)i;                        /* the blast sprite hides at expiry */
 }
-
-/* .bsc Clear.Explosion.Frame (lines 1954-1974): erase the previously
- * drawn ring box; when nothing was drawn, resync exp.drawn instead. */
-/* Shrink the drawn ring band to the current sequence radius: erase the
- * painted rings, then restore the lower scenery.  Used by the update
- * pass; exposed for the shape probe. */
-void entities_clear_explosion_frame(uint8_t n)
-{
-    int16_t x = g_explosions[n].x;
-    int16_t y = g_explosions[n].y;
-    int16_t r = (int16_t)g_explosions[n].drawn;
-    int16_t b = g_expRadiiPx[g_explosions[n].age];
-    int16_t lim = (int16_t)(r + 8);
-    int16_t a = r;
-    int16_t y1;
-    int16_t y2;
-    int16_t x1;
-    int16_t x2;
-
-    /* The shrink band erases the rings; for ages past EXP_SEQ_END the
-     * drawn ring may exceed the table value, so cap the erase band. */
-    if (b > r) {
-        b = r;
-    }
-    if (a > lim) {
-        a = lim;
-    }
-    y1 = (int16_t)(y - lim);
-    y2 = (int16_t)(y + lim);
-    x1 = (int16_t)(x - lim);
-    x2 = (int16_t)(x + lim);
-    if (x1 < 0) {
-        x1 = 0;
-    }
-    if (y1 < 0) {
-        y1 = 0;
-    }
-    if (x2 > 319) {
-        x2 = 319;
-    }
-    if (y2 > 239) {
-        y2 = 239;
-    }
-    if (y1 < 20) {
-        g_statusDirty = 1;
-    }
-    /* Erase the ring band FIRST, then restore the scenery over the
-     * lower part: the restore rep repaints the ground band and cities
-     * that the blast rings overlapped. */
-    {
-        extern void render_explosion_band(int16_t x, int16_t y,
-                                          int16_t a, int16_t b);
-        render_explosion_band(x, y, a, b);
-    }
-    if (y2 >= 190) {
-        scenery_restore_band(x1, y1, x2, y2);
-    }
-    entities_request_redraw();
-}
-
-/* .bsc Clear.Explosion.Area (lines 1920-1952): erase the blast box, then
- * widen it to cover the ABM flight trail when this blast ended one, and
- * restore the scenery over the union. */
-void entities_clear_explosion_area(uint8_t n)
-{
-    int16_t x1 = (int16_t)(g_explosions[n].x - 36);
-    int16_t x2 = (int16_t)(g_explosions[n].x + 36);
-    int16_t y1 = (int16_t)(g_explosions[n].y - 36);
-    int16_t y2 = (int16_t)(g_explosions[n].y + 36);
-    int16_t t;
-
-    if (x1 < 0) {
-        x1 = 0;
-    }
-    if (x2 > 319) {
-        x2 = 319;
-    }
-    if (y1 < 0) {
-        y1 = 0;
-    }
-    if (y2 > 239) {
-        y2 = 239;
-    }
-
-    neoGfxColour(0);
-    neoGfxSolid(1);
-    neoDrawRect(x1, y1, x2, y2);
-    if (y1 < 20) {
-        g_statusDirty = 1;
-    }
-    if (g_explosions[n].hadTarget) {
-        t = 160;
-        if (t < x1) {
-            x1 = t;
-        }
-        if (t > x2) {
-            x2 = t;
-        }
-        t = g_explosions[n].tx;
-        if (t < x1) {
-            x1 = t;
-        }
-        if (t > x2) {
-            x2 = t;
-        }
-        t = 196;
-        if (t < y1) {
-            y1 = t;
-        }
-        if (t > y2) {
-            y2 = t;
-        }
-        t = g_explosions[n].ty;
-        if (t < y1) {
-            y1 = t;
-        }
-        if (t > y2) {
-            y2 = t;
-        }
-    }
-    scenery_restore_band(x1, y1, x2, y2);
-    entities_request_redraw();
-}
-
 /* ------------------------------------------------------------------ */
 /* Explosion-centric collision (.bsc Explosion.Hit.Enemies, 1980-2005)  */
 /* ------------------------------------------------------------------ */
@@ -1785,8 +1655,11 @@ void entities_update_flyers(void)
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
-/* Explosion rendering/clearing (.bsc Draw/Clear.Explosion.Area/Frame)  */
-/* ------------------------------------------------------------------ */
+/* Blast rendering: see render.c (the arcade's filled octagon via
+ * grouped rects).  Expansion repaints the disc at the new radius;
+ * shrinking/expiry erases the old disc (exact per-pixel erase) and,
+ * for ground blasts, restores the band/cities the rings overlapped. */
+void render_blast_fill(int16_t x, int16_t y, int16_t radius, uint8_t colour);
 
 void entities_update_explosions(void)
 {
@@ -1851,17 +1724,55 @@ void entities_update_explosions(void)
             if (age >= EXP_SEQ_END) {
                 g_explosions[i].alive = 0;
                 g_expActive -= 1;
-                entities_clear_explosion_area(i);
+                /* Erase the painted disc exactly (per-pixel rects), and
+                 * for ground blasts restore the band/cities the rings
+                 * overlapped. */
+                render_blast_fill(g_explosions[i].x, g_explosions[i].y,
+                                  g_explosions[i].radius, 0);
+                if (g_explosions[i].y + g_explosions[i].radius >= 190) {
+                    int16_t x1 = (int16_t)(g_explosions[i].x -
+                                           g_explosions[i].radius - 1);
+                    int16_t x2 = (int16_t)(g_explosions[i].x +
+                                           g_explosions[i].radius + 1);
+                    int16_t y1 = (int16_t)(g_explosions[i].y -
+                                           g_explosions[i].radius - 1);
+                    int16_t y2 = (int16_t)(g_explosions[i].y +
+                                           g_explosions[i].radius + 1);
+
+                    if (x1 < 0) {
+                        x1 = 0;
+                    }
+                    if (x2 > 319) {
+                        x2 = 319;
+                    }
+                    if (y1 < 20) {
+                        y1 = 20;
+                    }
+                    if (y2 > 239) {
+                        y2 = 239;
+                    }
+                    scenery_restore_band(x1, y1, x2, y2);
+                }
                 park_explosion(i);
             } else {
-                int16_t drawn = (int16_t)g_expRadiiPx[before];
-                int16_t now = (int16_t)g_expRadiiPx[age];
+                /* Blast fill: repaint the disc at the new radius (the
+                 * grouped rects are idempotent over the interior, so
+                 * expansion and shrink both land correctly). */
+                uint8_t r = g_expRadiiPx[age];
 
-                if (drawn != now) {
-                    if (now < drawn) {
-                        entities_clear_explosion_frame(i);
-                    } else {
-                        render_draw_explosion(i);
+                if (r != g_explosions[i].radius) {
+                    uint8_t oldr = g_explosions[i].radius;
+
+                    g_explosions[i].radius = r;
+                    if (r < oldr) {
+                        /* Shrink: erase the outer band exactly, then
+                         * repaint the smaller disc. */
+                        render_blast_fill(g_explosions[i].x,
+                                          g_explosions[i].y, oldr, 0);
+                    }
+                    if (r > 0) {
+                        render_blast_fill(g_explosions[i].x,
+                                          g_explosions[i].y, r, 14);
                     }
                 }
             }

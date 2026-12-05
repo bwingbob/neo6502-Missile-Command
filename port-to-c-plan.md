@@ -1135,6 +1135,60 @@ Root cause found and fixed:
 
 
 
+## Phase 25 - Frame-rate profile after the explosion change - **DONE**
+
+The user reported the game slowing when many explosions are active
+(and a jet/saucer crossing).  Profiled with the bench harness, which
+turned out to have a blind spot: it reset each blast's age to 0 every
+frame, which made the draw band empty (radius 0 -> 0) and never
+measured the blast rendering.  The bench now cycles the blast ages
+through the radius sequence so every update paints/erases real bands.
+
+- **Before (realistic blast bands, current code): 57.68 cs/cycle** at
+  the maintained 8/8/5 load - versus ~20 cs before the explosion
+  change.  The per-pixel octagon cost ~96 API draw calls per ring
+  (about 0.25 cs each), with a band of 1-2 rings per updating blast,
+  two blasts updating per frame.
+- **Fix: grouped-rect disc fills.**  The union of the arcade's
+  concentric staircase rings is a FILLED octagon whose row
+  half-widths come from the same 3/8 stepping; rendering the fill as
+  one solid rect per group of rows sharing a half-width (~11 API
+  calls per update, idempotent over the painted interior) reproduces
+  the identical visible result - expansion repaints the disc at the
+  new radius; shrink erases the old disc (exact per-pixel rect erase)
+  and repaints the smaller one; expiry erases and, for ground blasts,
+  restores the band/cities the rings overlapped.  Colour = the
+  .bsc-era blast ink 14 (the arcade palette-cycles its blast colour,
+  not reproducible statically - documented).
+- **After: 20.07 cs/cycle** (same checksum - same deterministic
+  state), a 2.9x improvement; the game no longer crawls under blast
+  load.
+- Interim attempt rejected: rendering each ring as 8 straight lines
+  between the staircase's integer vertices cut the API calls but the
+  chords did not tile like the staircases do (the filled disc showed
+  black diagonal gaps - screenshots in gfx_src during the pass).
+- The 32x32-sprite-blast idea was also rejected after runtime
+  probes: this firmware build composites 32x32 bank sprites at the
+  wrong size (a ~5 px blob for a 31 px disc, with image ids $C5 and
+  $45 both tried) and its sprite-position readback does not track
+  32x32 sprites at all (returns -1,-1 while 16x16 readbacks work).
+  make_sprites' 32x32 sheet reverted to blank; blasts render as
+  bitmap fills.
+- Entities simplification: the blast no longer pollutes the bitmap,
+  so Clear.Explosion.Area/Clear.Explosion.Frame retired - create just
+  registers the blast, expiry/eviction erase the disc (colour 0 fill)
+  and restore the band for ground blasts; the drawn field is unused
+  (kept for struct parity).  The per-frame collision pass (Phase 24)
+  is unchanged.
+- Verified: expltest pixel probes (solid disc: cardinal/centre
+  painted, boundary exact, corner painted; shrink erases the outer
+  disc exactly, keeps the inner disc and centre); smarttest, enetest,
+  planetest (flyer kill back to 250 - the per-frame collision pass
+  catches the dropped MIRV in the blast), limittest, targettest,
+  soundtest, flowtest (Y/N) and the in-game regression all pass.
+
+
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

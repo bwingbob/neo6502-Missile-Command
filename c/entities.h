@@ -51,7 +51,8 @@ typedef struct {
     uint8_t  radius;
     uint8_t  hit;               /* .bsc exp.hit (unsquared threshold)    */
     uint8_t  dodge;             /* .bsc exp.dodge                        */
-    int16_t  drawn;             /* .bsc exp.drawn (frame drawn, -1 none) */
+    int16_t  drawn;             /* .bsc exp.drawn (unused: blasts render
+                                 * as sprites; kept for struct parity) */
     uint16_t hit2, dodge2;      /* squared thresholds                    */
     int16_t  lastTick;
     uint8_t  hadTarget;         /* ended an ABM flight: erase its trail;
@@ -109,10 +110,9 @@ uint8_t entities_pick_rnd_bit(uint8_t mask);
 void entities_spawn_enemy_at(uint8_t i, uint8_t kind, uint8_t target,
                              int16_t tx, int16_t x, int16_t y);
 
-/* .bsc Clear.Explosion.Area (lines 1920-1953): erase an explosion's painted
- * area and restore scenery.  Real since 5b. */
-void entities_clear_explosion_area(uint8_t n);
-void entities_clear_explosion_frame(uint8_t n);
+/* .bsc Clear.Explosion.Area (lines 1920-1952) is retired: blasts render
+ * as sprites (no bitmap pollution), so expiry/eviction just hide the
+ * slot's sprite. */
 
 /* Flying jet and saucer (Phase 11 enhancement, not in the .bsc).  See
  * game.h for the state.  All three are driven from main.c's update

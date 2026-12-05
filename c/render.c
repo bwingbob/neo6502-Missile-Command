@@ -374,105 +374,96 @@ void render_draw_trail_segment(int16_t xa, int16_t ya,
     }
 }
 
-/* Explosion rendering - the arcade's octagonal ring, ported from
- * DrawExplosion/DrawOctagon ($5e71-$5ec6).  Each explosion draws a
- * one-pixel ring outline at its current radius; on each update the
- * outline steps from the previous radius to the new one (expanding
- * rings painted, shrinking rings erased, exactly as the arcade does
- * with its cycling colour $80+%PPx00000 vs colour 0).  The octagon is
- * the arcade's shallow-slope shape (delta steps with xdelta = radius -
- * ydelta*3/8), not a perfect octagon.
- *
- * Radii are playfield-scaled from the arcade table (see entities.c):
- * native radius R covers 2*R+1 native px, ~1.2x on our screen. */
+/* Blast rendering - the arcade's filled octagon, ported from
+ * DrawExplosion/DrawOctagon ($5e71-$5ec6).  The ROM paints every
+ * integer-radius ring outline in the expansion band and erases them on
+ * the shrink; the union of the outlines is a FILLED octagon whose row
+ * half-widths come from the 3/8 staircase (ydelta += 1; xdelta =
+ * radius - ydelta*3/8, mirrored to 8 quadrants).  The port reproduces
+ * the same union with grouped horizontal rects (~11 API calls per
+ * update) - the ROM writes pixels into its framebuffer directly, but
+ * the Neo6502 costs an API transaction per draw call, and the
+ * per-pixel ring port measured 57.68 cs/cycle at the maintained load
+ * (the user's frame-rate report).  Radii are playfield-scaled x1.2
+ * (see entities.c). */
 
-extern void render_explosion_band(int16_t x, int16_t y, int16_t a,
-                                  int16_t b);
+#define BLAST_HW_ROWS 17      /* half-width rows 0..16 (radius max) */
 
-/* One horizontal span of the arcade's octagon outline at the given
- * radius row.  Matches DrawOctagon ($5e9f-$5ec6): starting from
- * (radius, 0), each iteration draws the 4 points at (±xdelta, ±ydelta)
- * plus the 4 transposed points, then advances ydelta by 1 and derives
- * xdelta = radius - ydelta*3/8 (the arcade's shallow-slope octagon;
- * the deltas meet around 8*radius/11). */
-static void expl_pix(int16_t x, int16_t y)
+/* Fill the blast disc from the centre to the given radius with the
+ * colour (colour 0 erases).  Emits one solid rect per group of rows
+ * sharing a half-width; the rect set is idempotent over the already
+ * painted interior, so expansion just repaints the disc. */
+void render_blast_fill(int16_t x, int16_t y, int16_t radius, uint8_t colour)
 {
-    if (x >= 0 && x <= 319 && y >= 0 && y <= 239) {
-        neoDrawPixel(x, y);         /* the arcade clips per pixel */
-    }
-}
+    int16_t hw[BLAST_HW_ROWS];      /* half-width per row 0..radius */
+    int16_t dx;
+    int16_t dy;
+    int16_t m;
+    int16_t row;
 
-static void expl_octagon(int16_t x, int16_t y, int16_t radius)
-{
-    int16_t dx = radius;
-    int16_t dy = 0;
-
-    for (;;) {
-        /* DrawFourPix(X,Y) and the transposed DrawFourPix(Y,X):
-         * 8 mirrored points per iteration. */
-        expl_pix((int16_t)(x + dx), (int16_t)(y + dy));
-        expl_pix((int16_t)(x - dx), (int16_t)(y + dy));
-        expl_pix((int16_t)(x + dx), (int16_t)(y - dy));
-        expl_pix((int16_t)(x - dx), (int16_t)(y - dy));
-        expl_pix((int16_t)(x + dy), (int16_t)(y + dx));
-        expl_pix((int16_t)(x - dy), (int16_t)(y + dx));
-        expl_pix((int16_t)(x + dy), (int16_t)(y - dx));
-        expl_pix((int16_t)(x - dy), (int16_t)(y - dx));
-        /* step ($5eb5-$5ec6): ydelta += 1; xdelta = radius - ydelta*3/8 */
-        dy = (int16_t)(dy + 1);
-        dx = (int16_t)(radius - dy * 3 / 8);
-        if (dx < dy) {
-            break;              /* the deltas have met */
-        }
-    }
-}
-
-/* Draw the ring band from radius a to radius b: paint when expanding
- * (b > a), erase when shrinking.  Mirrors DrawExplosion's two loops.
- * Concentric outlines fill the octagon solid (as in the arcade, where
- * every intermediate ring stays painted); the colour is the .bsc-era
- * blast ink 14 - the arcade cycles its blast colour between two
- * palette indices per frame, which the firmware palette here cannot
- * reproduce statically (documented deviation).  Shared with
- * entities.c's shrink path. */
-void render_explosion_band(int16_t x, int16_t y, int16_t a, int16_t b)
-{
-    if (a == b) {
+    if (radius <= 0) {
         return;
     }
-    if (b > a) {
-        neoGfxColour(14);
-        neoGfxSolid(0);
-        while (a < b) {
-            a += 1;
-            expl_octagon(x, y, a);
+    for (row = 0; row < BLAST_HW_ROWS; ++row) {
+        hw[row] = 0;
+    }
+
+    /* Walk the arcade staircase once, recording the widest offset per
+     * row (direct points give rows +-dy, transposed give rows +-dx). */
+    dx = radius;
+    dy = 0;
+    m = 0;
+    for (;;) {
+        if (dy < BLAST_HW_ROWS && dx > hw[dy]) {
+            hw[dy] = dx;
         }
-    } else {
-        neoGfxColour(0);
-        neoGfxSolid(0);
-        while (a > b) {
-            expl_octagon(x, y, a);
-            a -= 1;
+        if (dx < BLAST_HW_ROWS && dy > hw[dx]) {
+            hw[dx] = dy;
+        }
+        if (dy > m) {
+            m = dy;
+        }
+        dy = (int16_t)(dy + 1);
+        dx = (int16_t)(radius - dy * 3 / 8);
+        if (dx < dy || dy > radius) {
+            break;
         }
     }
-}
 
-/* .bsc Draw.Explosion shape retired: the arcade draws an octagonal
- * ring outline (expanding painted, shrinking erased), not the .bsc's
- * solid pink boxes. */
-void render_draw_explosion(uint8_t n)
-{
-    int16_t x = g_explosions[n].x;
-    int16_t y = g_explosions[n].y;
-    int16_t before = (int16_t)g_expRadiiPx[g_explosions[n].age];
-    int16_t after = (int16_t)g_expRadiiPx[g_explosions[n].age + 1];
+    neoGfxColour(colour);
+    neoGfxSolid(1);
+    row = 0;
+    while (row <= m) {
+        /* central band: rows -grp..+grp share the half-width, one
+         * rect spans the mirror */
+        int16_t hwv = hw[row];
+        int16_t row2 = row;
 
-    if (y - after < 20 && y + after >= 0 && x - after <= 319 &&
-        x + after >= 0) {
-        g_statusDirty = 1;
+        while (row2 + 1 <= m && hw[row2 + 1] == hwv) {
+            row2 += 1;
+        }
+        if (hwv > 0) {
+            neoDrawRect((int16_t)(x - hwv), (int16_t)(y - row2),
+                        (int16_t)(x + hwv), (int16_t)(y + row2));
+        }
+        row = row2 + 1;
     }
-    render_explosion_band(x, y, before, after);
-    g_explosions[n].drawn = (int16_t)after;
+    /* corner rows (m < row <= radius): mirrored pairs above/below */
+    while (row <= radius) {
+        int16_t hwv = hw[row];
+        int16_t row2 = row;
+
+        while (row2 + 1 <= radius && hw[row2 + 1] == hwv) {
+            row2 += 1;
+        }
+        if (hwv > 0) {
+            neoDrawRect((int16_t)(x - hwv), (int16_t)(y - row2),
+                        (int16_t)(x + hwv), (int16_t)(y - row));
+            neoDrawRect((int16_t)(x - hwv), (int16_t)(y + row),
+                        (int16_t)(x + hwv), (int16_t)(y + row2));
+        }
+        row = row2 + 1;
+    }
 }
 
 /* .bsc Draw.Enemy.Trail (lines 1798-1817): the full polyline from the
@@ -541,7 +532,8 @@ void render_redraw_dynamic(void)
     }
     for (i = 0; i < EXP_SLOTS; ++i) {
         if (g_explosions[i].alive) {
-            render_draw_explosion(i);
+            render_blast_fill(g_explosions[i].x, g_explosions[i].y,
+                              g_expRadiiPx[g_explosions[i].age], 14);
             if (g_mousePresent) {
                 input_read_mouse();
             }

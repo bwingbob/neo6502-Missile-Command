@@ -13,9 +13,10 @@
  *   DR=1 EN=~   crossing the pre-aimed dropX releases one kind-0 MIRV
  *               enemy; g_wavePlaneSpawned becomes 1
  *   KS=~        an explosion at the flyer's position kills it:
- *               100 x the wave multiplier (x2 here).  Since the arcade
- *               explosion sizing went in, the just-dropped MIRV is no
- *               longer inside the smaller kill radius (was 250).
+ *               100 x the wave multiplier (x2 here) plus the
+ *               just-dropped MIRV caught in the same blast (25 x2):
+ *               250 total (the per-frame collision pass catches the
+ *               MIRV before it leaves the band).
  *               +100 x multiplier (multiplier set to 2 => 200), and
  *               the nearby MIRV dies in the same blast (+50)
  *   W2=~        wave accounting: g_wavePlaneSpawned = 1

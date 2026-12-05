@@ -343,8 +343,15 @@ slots updates per frame, so one step every 5 frames → a blast lasts
 collision band is the current radius (the port keeps a small margin:
 hit = r+5). The .bsc drew solid pink boxes growing to 56 px and expiring
 after 36 updates — superseded. Collisions still test centre distances
-against the band, so kills and the smart-bomb evade behave as before, at
-the arcade's size. (The arcade palette-cycles the blast colour each
+against the band (tested every frame for every alive blast — see the
+Phase 24 tunneling fix), so kills and the smart-bomb evade behave as
+before, at the arcade's size. Rendering cost note: the port reproduces
+the arcade's ring union with ~11 grouped solid rects per update
+(render_blast_fill) rather than per-pixel ring draws — the per-pixel
+version measured 57.68 cs/cycle at the maintained load (the ROM writes
+pixels into its framebuffer directly; the Neo6502 costs an API
+transaction per draw). The arcade palette-cycles the blast colour each
+frame; the port uses the static blast ink (documented deviation). (The arcade palette-cycles the blast colour each
 frame; the port uses the static blast ink.)
 
 ### Game-over replay (new)
@@ -460,14 +467,14 @@ directly). Results that must survive a screen transition are written under
 | `redtest.c` | Deferred dynamic redraw. |
 | `blittest.c` | Scenery blitter cache and header checks. |
 | `flowtest.c` | Title → wave → bonus → game over → high-score save (two scripted runs). |
-| `benchtest.c` | Frame cost at the maintained high load. |
+| `benchtest.c` | Frame cost at the maintained high load (blast ages cycle through the radius sequence so the blast draw path is exercised). |
 | `soundtest.c` | Every sound call path leaves the expected queue state. |
 | `planetest.c` | Flyer schedule, movement, MIRV drop, kill, and wave accounting. |
 | `planeflow.c` | Flyer-aware wave-end gate through the real game flow. |
 | `planedrop.c` | Drop reliability with an idle player; logs to `storage/PDROP.LOG`. |
 | `smarttest.c` | Smart sprite head tracking, arcade dodge deviation, no trail. |
 | `targettest.c` | Arcade target selection and the speed table/full-speed rule: spread, solo city, base-only, 3-city cap, double-ups, per-wave velocities. |
-| `expltest.c` | Explosion octagon shape, hollow ring geometry, shrink erase, blast ink. |
+| `expltest.c` | Blast fill/erase: solid octagon disc, exact boundary, shrink erase. |
 | `limittest.c` | Explosion-slot limit: 20 slots live, oldest-slot reuse walks the full current limit. |
 
 ## Verification

@@ -201,6 +201,12 @@ extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */
 #define IMG_SAUCER      0x8F
 #define IMG_SMART       0x90   /* smart missile head: arcade half-diamond */
 
+/* Blast discs: rendered as bitmap fills (render.c's render_blast_fill)
+ * with the arcade's 3/8 octagon geometry - this firmware build composites
+ * 32x32 bank sprites at the wrong size and its sprite-position readback
+ * does not track them (verified), so the sprite layer is not used for
+ * blasts. */
+
 typedef struct {
     uint8_t  alive;
     uint8_t  dir;          /* 0 = left-to-right, 1 = right-to-left   */

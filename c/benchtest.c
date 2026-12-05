@@ -99,7 +99,12 @@ int main(void)
         g_sim.clock += 4;
         g_sim.end = 0x7FFFFFFFu;
         for (j = 0; j < BENCH_EXP; ++j) {
-            g_explosions[j].age = 0;    /* keep the load alive */
+            /* Keep the load alive AND make the draw bands realistic:
+             * cycle each blast's age through the radius sequence so
+             * every update paints/erases real octagon rings (the
+             * earlier age=0 hack left the bands empty and never
+             * measured the explosion draw cost). */
+            g_explosions[j].age = (uint8_t)(2 + (j + cycles) % 12);
         }
         entities_update_explosions();
         entities_update_abms();
@@ -140,7 +145,7 @@ int main(void)
         g_sim.clock += 4;
         g_sim.end = 0x7FFFFFFFu;
         for (j = 0; j < BENCH_EXP; ++j) {
-            g_explosions[j].age = 0;    /* keep the load alive */
+            g_explosions[j].age = (uint8_t)(2 + (j + i) % 12);
         }
         entities_update_explosions();
         entities_update_abms();
