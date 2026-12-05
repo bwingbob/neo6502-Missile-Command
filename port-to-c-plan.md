@@ -1,6 +1,15 @@
 # Missile Command: NeoBasic → C (cc65) Port Plan
 
-Convert [missile_command.bsc](missile_command.bsc) into a C program built with
+> **Status: COMPLETE — and superseded as the source of truth.**  The C
+> port in `c/` is now the project's source of truth; the NeoBasic
+> original (`missile_command.bsc`) was retired when the port finished
+> and is recoverable from git history (present through commit
+> `be5ca2f`).  This document is the port record.  Statements below that
+> call `missile_command.bsc` "the behavioural source of truth" describe
+> the porting phases as they were run, not the current state.
+
+Convert the NeoBasic original (missile_command.bsc, retired; recoverable
+from git history) into a C program built with
 cc65 and PeteGollan's `Neo6502-programs` runtime, developed and verified in VS
 Code on this Windows machine (build in WSL, run in the Windows emulator).
 

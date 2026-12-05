@@ -1,9 +1,15 @@
 # Missile Command Optimization Plan
 
+> Historical record of the BASIC-era optimisation work.  The NeoBasic
+> original (`missile_command.bsc`) was retired when the C port
+> completed; it is recoverable from git history (present through commit
+> `be5ca2f`), so the file links below resolve only in old checkouts.
+
 ## Objective
 
-Improve [missile_command.bsc](missile_command.bsc) using the original
-Missile Command algorithms and Neo6502-specific profiling evidence.
+Improve missile_command.bsc (the retired NeoBasic original) using the
+original Missile Command algorithms and Neo6502-specific profiling
+evidence.
 
 ## Mouse polling experiment
 

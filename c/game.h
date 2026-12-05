@@ -1,9 +1,11 @@
 /*
  * game.h - shared constants and configuration for the Missile Command C port.
  *
- * Values are ported verbatim from missile_command.bsc (the behavioural
- * source of truth); see port-to-c-plan.md.  Nothing here changes gameplay:
- * when a constant is retuned, it is changed in .bsc first, then here.
+ * The C build is the project's source of truth.  Values originated in
+ * missile_command.bsc (the retired NeoBasic original; recoverable from
+ * git history) and, where later changed, from the arcade ROM; see
+ * port-to-c-plan.md.  When a constant is retuned, it is changed here
+ * first.
  */
 
 #ifndef GAME_H

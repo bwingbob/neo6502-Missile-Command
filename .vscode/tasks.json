@@ -66,20 +66,7 @@
       "label": "C: smoke",
       "detail": "Scripted screenshot decode; adjust -Expect per phase.",
       "type": "shell",
-      "command": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& '.opencode\\skills\\neo6502-c-programming\\scripts\\neo_c_smoke.ps1' 'c\\mc.neo' -Expect 'Missile Command C port','Firmware API'\"",
-      "problemMatcher": []
-    },
-    {
-      "label": "BASIC: check+tokenise",
-      "type": "shell",
-      "command": "wsl -e bash -lc \"cd /mnt/t/bobwi/Projects/neo_missle_cmd && ./build.sh\"",
-      "problemMatcher": []
-    },
-    {
-      "label": "BASIC: run",
-      "detail": "Side-by-side behavioural reference (source of truth).",
-      "type": "shell",
-      "command": "& 'T:\\bobwi\\Projects\\neo6502\\neo.exe' 'missile_command.bas@page exec' 'keys'",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& '.opencode\\skills\\neo6502-c-programming\\scripts\\neo_c_smoke.ps1' 'c\\mc.neo' -Expect 'MISSILE COMMAND','PRESS Z OR CLICK' -Key z -Fg '255,241,232' -Storage 'T:\\bobwi\\Projects\\neo_missle_cmd\\storage'\"",
       "problemMatcher": []
     }
   ]

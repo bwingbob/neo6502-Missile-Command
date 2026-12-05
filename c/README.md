@@ -1,14 +1,17 @@
 # Missile Command — C port (cc65)
 
-A native C port of the project's NeoBasic game, built for the Neo6502 with
-[cc65](https://cc65.github.io/) and PeteGollan's `Neo6502-programs` runtime.
-It runs the same rules and pacing as
-[`../missile_command.bsc`](../missile_command.bsc) and adds the Atari-arcade
-touches listed under [Differences](#differences-from-the-neobasic-version).
+The game itself: a Neo6502 Missile Command written in C, built with
+[cc65](https://cc65.github.io/) and PeteGollan's `Neo6502-programs`
+runtime. **This C build is the project's source of truth.** It began as a
+port of the project's NeoBasic game and carries the Atari-arcade touches
+listed under [Differences](#differences-from-the-neobasic-version).
 
-`missile_command.bsc` remains the behavioural source of truth. The C port is
-compared against it after every phase; the few deliberate deviations are
-documented here and in [`../port-to-c-plan.md`](../port-to-c-plan.md).
+The NeoBasic original (`missile_command.bsc`) was retired when the port
+completed and is recoverable from git history (present through commit
+`be5ca2f`). The port record in
+[`../port-to-c-plan.md`](../port-to-c-plan.md) documents every phase,
+every measurement, and every deliberate deviation — including the parts
+that now follow the original *arcade* ROM rather than the BASIC game.
 
 ## Status
 
@@ -173,7 +176,8 @@ stray click cannot restart the game.
 
 ## Gameplay
 
-The rules are the NeoBasic game's:
+The rules, carried over from the BASIC build (and, where later changed, from
+the arcade ROM):
 
 - Six cities flank one central ABM base. Up to 10 ABMs are loaded at once, with
   30 per wave.
@@ -453,8 +457,8 @@ Minimum gate for a code change:
 
 ## References
 
-- [`../missile_command.bsc`](../missile_command.bsc) — behavioural source of
-  truth (NeoBasic).
+- The retired NeoBasic original (`missile_command.bsc`) — recoverable from
+  git history (present through commit `be5ca2f`); historical reference only.
 - [`../port-to-c-plan.md`](../port-to-c-plan.md) — phase-by-phase port record,
   measurements, deviations, and verification evidence.
 - [`../optimize-plan.md`](../optimize-plan.md) — the NeoBasic optimisation work

@@ -1,39 +1,43 @@
 # Project instructions
 
-This is a Neo6502 / NeoBasic project. `missile_command.bsc` is the source of
-truth; `missile_command.bas`, `basic.tok`, and `memory.dump` are generated
-artefacts and should not be edited by hand.
+This is a Neo6502 C project. The game is the C port in `c/` (cc65,
+packaged as `c/mc.neo`); it is the source of truth. The original
+NeoBasic implementation (`missile_command.bsc`) was retired when the
+port completed — it is recoverable from git history (present through
+commit `be5ca2f`) and is not part of the build.
 
-- For any NeoBasic/Neo6502 BASIC task — editing `.bsc`, porting, tokenising,
-  or running in the emulator — call the `skill` tool with id
-  `neobasic-programming` before writing or reviewing code. Follow its routing
-  table and verification checklist.
-- NeoBasic is not Visual Basic, QBASIC, or BBC BASIC. Never emit
-  `open ... as #n`, `get #n`, `file(...)`, `inkey(n)`, named `gosub`,
-  `end if`, `print "x" to col,row`, `chr$(string$)`, `name$x[i]`,
-  `name.y[i]`, `FOR ... STEP`, or bare `proc Name` / `call Name`. Always use
-  `()` in procedure definitions and calls, even with no arguments:
-  `proc Name()` ... `endproc` and `call Name()`. Use `exists()`,
-  `open input/output n,"file"`, `inkey$()`, `key(n)`, `cursor x,y`,
-  `text ... to x,y`, `endif`, and parentheses `name$(i)`. See
-  `.opencode/skills/neobasic-programming/references/antipatterns.md`.
-- Check `.bsc` from the project root with:
-  `python3 .opencode/skills/neobasic-programming/scripts/check_neobasic.py missile_command.bsc`
-  Treat every finding as an error; `makebasic` alone does not reject unknown
-  statement words or dialect mistakes.
-- Tokenise from the project root with:
-  `python3 /home/bob/Documents/neo6502/makebasic.zip missile_command.bsc -omissile_command.bas`
-- Run from a fresh emulator with:
-  `/home/bob/Documents/neo6502/neo missile_command.bas@page exec`
-- For runtime text/output or keyboard-input claims, prefer the skill's scripted
-  check:
-  `.opencode/skills/neobasic-programming/scripts/neo_emulator_smoke.sh missile_command.bas --expect "EXPECTED TEXT"`.
-  See `.opencode/skills/neobasic-programming/references/emulator-scripting.md`;
-  never pipe program input to emulator stdin.
-- After every `.bsc` edit, re-run the checker and tokenise command and fix all
-  findings and tokeniser errors before reporting success.
-- Emulator storage is the project `storage/` directory; put data files there
-  and test file I/O there.
-- Do not claim a program works until the checker and tokeniser are clean and it
-  starts with `file@page exec`. Flag dialect quirks and unverified claims
-  instead of guessing.
+- For any C task (editing `c/*.c/.h`, building, running, harness
+  verification), call the `skill` tool with id `neo6502-c-programming`
+  before writing or reviewing code. Follow its routing table and
+  verification checklist.
+- Build from the project root with:
+  `wsl -e bash -lc 'cd /mnt/t/bobwi/Projects/neo_missle_cmd/c && ./build.sh'`
+  or `c\build.ps1` on Windows. A change is not done until the build
+  exits 0.
+- Run from a fresh emulator with
+  `T:\bobwi\Projects\neo6502\neo.exe c\mc.neo keys` from the project
+  root (or `neo c/mc.neo keys` once the emulator is on PATH; see
+  `c/README.md`).
+- Keep several seconds between emulator launches. Rapid back-to-back
+  relaunches intermittently start with a never-rendered (black) window
+  and die later with 0xC0000005 inside the emulator's sprite
+  compositor — an environment failure, not a program bug.
+- For runtime text/output or keyboard-input claims, use the skill's
+  scripted check:
+  `.opencode/skills/neo6502-c-programming/scripts/neo_c_smoke.ps1`.
+  Do not pipe program input to emulator stdin.
+- After every source edit, rebuild and re-run the affected harness
+  smoke (`c/*test.c` build via `build_harness`-style source swaps;
+  expectations per `c/README.md`) before reporting success. Flag
+  unverified claims instead of guessing.
+- Emulator storage is the project `storage/` directory; put data files
+  there and test file I/O there. Harnesses that reach game over
+  overwrite `storage/HIGS` (the real high score) — restore it
+  afterwards.
+- Generated artefacts (`*.nee`, `*.neo`, `*.map`, `*.o`, `*.s`,
+  `memory.dump`) are build/run outputs, not sources; never hand-edit
+  them.
+- The sprite bank (`storage/graphics.gfx`) is generated:
+  `gfx_src/make_sprites.py` + `makeimg` (the first 14 sprites stay
+  byte-stable). The ground-scene art is drawn in `c/render.c` from the
+  measured capture bitmaps.

@@ -1,6 +1,5 @@
-# Keep shell scripts and BASIC source LF-only. A Windows checkout with
+# Keep shell scripts and Python sources LF-only. A Windows checkout with
 # core.autocrlf=true otherwise writes CRLF into build.sh, which WSL Bash
 # cannot execute because of the \r in the shebang line.
 *.sh text eol=lf
-*.bsc text eol=lf
 *.py text eol=lf
