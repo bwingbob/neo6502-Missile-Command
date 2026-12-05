@@ -132,6 +132,29 @@ int main(void)
 
     g_abmOverloadEnabled = 1;
     sounds_reset();
+
+    /* Fire gate with no missiles in flight: a live saucer keeps the
+     * press alive (BF: the launch whoosh = 1 note), an empty sky
+     * refuses it (BNF: the tweet-tweet = 2 notes).  The no-enemy
+     * guard must not lock the player out of shooting the flyers. */
+    g_ammoBase = 10;
+    g_abmActive = 0;
+    for (i = 0; i < ABM_SLOTS; ++i) {
+        g_abms[i].alive = 0;
+    }
+    g_enemyN = 0;
+    g_flyers[0].alive = 0;
+    g_flyers[1].alive = 1;
+    entities_fire_abm();
+    printf("BF=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
+
+    sounds_reset();
+    g_ammoBase = 10;
+    g_flyers[1].alive = 0;
+    entities_fire_abm();
+    printf("BNF=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
+
+    sounds_reset();
     printf("DONE");
 
     while (neoReadChar() == 0) {

@@ -1274,6 +1274,26 @@ extended to 40 frames), expltest, limittest, abmtest, enetest,
 smarttest, planetest, targettest, soundtest, flowtest, costprobe,
 benchtest, and the in-game regression (HI 44765 intact).
 
+## Phase 28 - Fire gate lets you shoot the flyers - **DONE**
+
+The user reported: with no inbound missiles but the jet or saucer on
+screen, firing was impossible - the .bsc guard's no-enemy check
+(g_enemyN == 0 -> refuse) counts only missile enemies, and the flyers
+are tracked separately in g_flyers[], so a lone flier locked the player
+out of shooting it (the arcade lets you kill the plane and saucer).
+
+Fix: the guard's no-enemy check now also scans FLYER_COUNT - fire is
+refused only when the sky is truly empty (no missiles AND no flyer).
+The arcade's "nothing to shoot at" rule ($5269) is thus carried in its
+refuse half (crosshair HIDING remains unported); the previous "not
+ported" note in entities.c and docs/README.md was corrected.
+
+Verified with two new soundtest probes driving the real fire path:
+BF=1 (no missiles, saucer alive -> the press launches, whoosh on ch 1)
+and BNF=2 (empty sky -> refused, tweet-tweet on ch 1); all prior
+soundtest rows, abmtest (its g_enemyN=1 seed unaffected), flowtest and
+the in-game regression (HI 44765) pass.
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

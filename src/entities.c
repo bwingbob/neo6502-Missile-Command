@@ -132,9 +132,11 @@ void entities_request_redraw(void)
 /* The arcade plays SFX_CANT_FIRE ($80) on a refused press; this        */
 /* firmware rejects SFX presets >= $14, so the press gets the           */
 /* tweet-tweet (sfx_fire_fail) instead.                                 */
-/* Not ported: the arcade's "nothing to shoot at -> hide crosshairs and */
-/* refuse" rule ($5269) - the .bsc guard's no-enemy check covers the    */
-/* common case, and firing at nothing is harmless here.                 */
+/* Not ported: the arcade's crosshair HIDING on a refused press ($5269).
+ * The refuse half of that rule is carried by the .bsc guard's no-enemy
+ * check, extended with the flyers: with no missiles but the jet or
+ * saucer up, firing is allowed (the arcade lets you shoot them down);
+ * with a truly empty sky, the press is refused.                        */
 /* Harnesses that verify .bsc parity (abmtest) or maintain a fixed load */
 /* (benchtest) set g_fireGateOff.                                       */
 /* ------------------------------------------------------------------ */
@@ -191,7 +193,24 @@ void entities_fire_abm(void)
             g_overloadCount += 1;
         }
         if (g_enemyN == 0) {
-            allowed = 0;
+            /* The .bsc guard refuses when no enemy missile is in
+             * flight - but the flyers are shootable targets too (the
+             * arcade lets you kill the plane and saucer), so a lone
+             * flier still lets a press through.  Refusing with a
+             * flyer up locked the player out of shooting it at all
+             * (the playtest report). */
+            uint8_t f;
+            uint8_t hostile = 0;
+
+            for (f = 0; f < FLYER_COUNT; ++f) {
+                if (g_flyers[f].alive) {
+                    hostile = 1;
+                    break;
+                }
+            }
+            if (hostile == 0) {
+                allowed = 0;
+            }
         }
     }
     if (allowed && g_fireGateOff == 0) {

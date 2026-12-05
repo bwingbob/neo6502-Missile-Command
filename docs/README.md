@@ -275,9 +275,11 @@ Checked against the disassembly at
   `abm.active >= 8` opt-in guard, which the port keeps alongside the
   arcade budgets. Refused presses play the `tweet tweet` chirp (the
   arcade's can't-fire SFX preset is rejected by this firmware).
-- Not ported: the arcade's "nothing to shoot at" rule, which also hides
-  the crosshairs and refuses fire — the existing no-enemy guard covers
-  the common case.
+- Partially ported: the arcade's "nothing to shoot at" rule.  The refuse
+  half is carried by the no-enemy guard, extended with the flyers: with
+  no missiles but the jet or saucer up, firing is allowed (the arcade
+  lets you shoot them down); with a truly empty sky the press is
+  refused.  Only the crosshair HIDING remains unported.
 
 ### Sound (new)
 
