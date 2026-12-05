@@ -26,6 +26,7 @@
 
 #include "game.h"
 #include "entities.h"
+#include "render.h"
 
 struct Seed {
     uint8_t kind;
@@ -67,6 +68,11 @@ int main(void)
     g_smartToSpawn = 0;
     g_nextSpawn = 0x7FFFFFFFu;
     g_sim.last = neoGetTimer32();
+
+    render_load_bank();
+    render_init_sprites();          /* reset sprite slots before any
+                                     * sprite API use (the smart head
+                                     * rides slot 3+n) */
 
     for (i = 0; i < 4; ++i) {
         entities_spawn_enemy_at(i, seeds[i].kind, seeds[i].target,

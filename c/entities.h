@@ -19,6 +19,7 @@ typedef struct {
     int16_t  rx, ry;            /* 8.8 position remainders (.bsc .rx/.ry) */
     int16_t  vx, vy;            /* 8.8 velocity per tick                 */
     int16_t  sx, sy;            /* spawn point (straight-trail fallback) */
+    int16_t  tx;                /* target x (full-speed re-aim)          */
     uint8_t  kind;              /* normal / smart / mirv                 */
     uint8_t  alive;
     uint8_t  target;

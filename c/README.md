@@ -192,8 +192,18 @@ the arcade ROM):
   remains — or once a wave has destroyed/targeted 3 cities (the arcade's
   per-wave cap; from that point the rest of the wave aims at the launcher).
   A destroyed city is never targeted again just because a roll hit it.
-- ABMs fly at a fixed 12 px per 4 cs simulation tick to the target position
-  chosen when fired; their explosions destroy enemies inside the blast.
+- ABMs fly at the arcade's middle-launcher rate — 7 path-units per frame
+  (`UpdateAbms` $53dd) scaled to our playfield ≈ 445 px/s (17.8 px per
+  4 cs tick). Incoming missile speeds come from the arcade's per-wave
+  table (`icbm_spd` $60a3/$60b2): 1 px every delay+1 frames at 60 Hz,
+  scaled ×1.06 so the 212 px fall takes the same time as the arcade's
+  200 px fall — wave 1 ≈ 19 s to cross, wave 15 ≈ 3.3 s.
+- The arcade's full-speed rule applies: once you have no unfired ABMs,
+  no ABMs in flight and no explosions, the movement delay zeroes and
+  everything moves at 1 px per frame until the wave ends (arcade
+  `CheckWaveDone` $5a1e).
+- ABMs pass through incoming missiles and explode at the position targeted
+  when fired; the explosions destroy nearby enemies.
 - Ballistic missiles score 25; cruise and smart missiles score 125. Unused ABMs
   score 5 and surviving cities score 100 at wave end, all multiplied by the
   wave multiplier.
@@ -324,6 +334,31 @@ Fire and mouse clicks are **ignored** on that screen: a click at the end
 of a game restarted too easily. `main.c` wraps the game session in a
 replay loop; `ui_show_game_over` returns which answer was given.
 
+### Speed system (ported from the arcade ROM)
+
+- **Incoming missiles/bombs** move 1 px every delay+1 frames at 60 Hz,
+  with the per-wave delay from the arcade's `icbm_spd` tables ($60a3/$60b2,
+  wave capped 15). Scaled ×1.06 to our fall distance (212 px vs ~200), the
+  fall *times* match the arcade exactly: wave 1 ≈ 19 s, wave 5 ≈ 5 s,
+  wave 15 ≈ 3.3 s. The .bsc's `(90+12w)*64/25` formula (2× the arcade at
+  wave 1, flattening to 80 px/s) is superseded.
+- **The full-speed rule** (arcade `CheckWaveDone` $5a1e–$5a38): once the
+  player has no unfired ABMs, no ABMs in flight and no explosions, the
+  delay zeroes and everything moves at 1 px per frame until the wave
+  ends — the arcade's hurry-up once your ammo is spent.
+- **ABMs** use the arcade's middle-launcher rate (7 path-units per frame,
+  `UpdateAbms` $53dd; outer launchers move 3) scaled like the falls:
+  ≈ 445 px/s. Our single central base maps to the arcade's middle
+  battery; if you prefer the outer-launcher pace it is one constant
+  (`ABM_VSCALE` 1957).
+- **Smart-bomb dodges** move at the bomb's own speed (the arcade's evade
+  move is 1 px per gated move — the same rate as normal motion), so the
+  evade step scales with the wave speed.
+- Not ported: the arcade's spawn *pacing* (altitude-gated launch batches,
+  `LaunchIcbms` $5678) — the port keeps the .bsc's timer-based spawn
+  pacing. With the slower arcade falls, early waves now have more
+  simultaneous missiles in the air.
+
 ### High score
 
 The C loader uses `atol` (32-bit). cc65's `atoi` is only 16-bit, so a real
@@ -409,7 +444,7 @@ directly). Results that must survive a screen transition are written under
 | `planeflow.c` | Flyer-aware wave-end gate through the real game flow. |
 | `planedrop.c` | Drop reliability with an idle player; logs to `storage/PDROP.LOG`. |
 | `smarttest.c` | Smart sprite head tracking, arcade dodge deviation, no trail. |
-| `targettest.c` | Arcade target selection: spread, solo city, base-only, 3-city cap, double-ups. |
+| `targettest.c` | Arcade target selection and the speed table/full-speed rule: spread, solo city, base-only, 3-city cap, double-ups, per-wave velocities. |
 
 ## Verification
 

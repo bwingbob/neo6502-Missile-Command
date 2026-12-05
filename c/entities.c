@@ -520,26 +520,50 @@ static void enemy_count_dec(void)
 /* Enemy launch (.bsc Spawn.Enemy body / Split.Enemy)                   */
 /* ------------------------------------------------------------------ */
 
-/* Wave speed in 8.8 px/tick: .bsc int((0.9+wave*0.12)*256) capped at 819,
- * expressed in exact integer arithmetic: (90+12w)*64/25 (floor). */
+/* Incoming speed per wave, from the arcade's icbm_spd tables (see the
+ * game.h note): 8.8 px per 4 cs tick, wave capped at 15.  The .bsc's
+ * (90+12w)*64/25 cap-819 formula is superseded. */
+static const uint16_t icbmSpdTbl[15] = {
+    112, 168, 237, 320, 401, 473, 521, 579,
+    613, 627, 636, 641, 646, 648, 651
+};
+
 static int16_t enemy_speed(void)
 {
-    int16_t speed = (int16_t)((90 + g_wave * 12) * 64 / 25);
+    uint8_t w = g_wave;
 
-    if (speed > 819) {
-        speed = 819;
+    if (g_fullSpeed != 0) {
+        return ICBM_SPD_FULL;       /* arcade $5a2e: delay zeroed */
     }
-    return speed;
+    if (w > 15) {
+        w = 15;
+    }
+    if (w < 1) {
+        w = 1;
+    }
+    return (int16_t)icbmSpdTbl[w - 1];
+}
+
+/* Aim enemy i at its stored target x with the given 8.8 path speed.
+ * Same arithmetic as the launch path in .bsc Spawn.Enemy. */
+static void enemy_aim_velocity(uint8_t i, int16_t speed)
+{
+    int32_t dx = (int32_t)g_enemies[i].tx - g_enemies[i].x;
+    int32_t dy = (int32_t)GROUND_Y - g_enemies[i].y;
+    uint32_t len2 = (uint32_t)(dx * dx + dy * dy);
+    uint32_t dS = (len2 == 0) ? 256u : sqrt8_8(len2);
+    int32_t t = dx * speed;
+
+    g_enemies[i].vx = (int16_t)scaled_floor(t, dS);
+    t = dy * speed;
+    g_enemies[i].vy = (int16_t)scaled_floor(t, dS);
+    g_enemies[i].rx = 0;
+    g_enemies[i].ry = 0;
 }
 
 void entities_spawn_enemy_at(uint8_t i, uint8_t kind, uint8_t target,
                              int16_t tx, int16_t x, int16_t y)
 {
-    int32_t dx;
-    int32_t dy;
-    int32_t t;
-    uint32_t len2;
-    uint32_t dS;
     int16_t speed = enemy_speed();
 
     g_enemies[i].x = x;
@@ -550,17 +574,8 @@ void entities_spawn_enemy_at(uint8_t i, uint8_t kind, uint8_t target,
     add_enemy_vertex(i);
     g_enemies[i].kind = kind;
     g_enemies[i].target = target;
-    dx = (int32_t)tx - x;
-    dy = (int32_t)GROUND_Y - y;
-    len2 = (uint32_t)(dx * dx + dy * dy);
-    dS = (len2 == 0) ? 256u : sqrt8_8(len2);
-    t = dx * speed;
-    g_enemies[i].vx = (int16_t)scaled_floor(t, dS);
-    t = dy * speed;
-    g_enemies[i].vy = (int16_t)scaled_floor(t, dS);
-    g_enemies[i].rx = 0;
-    g_enemies[i].ry = 0;
-    g_enemies[i].drawnX = x;
+    g_enemies[i].tx = tx;
+    enemy_aim_velocity(i, speed);    g_enemies[i].drawnX = x;
     g_enemies[i].drawnY = y;
     g_enemies[i].drawnImg = (int16_t)(0x84 + kind);
     g_enemies[i].lastTick = (int16_t)g_sim.clock;
@@ -1205,9 +1220,17 @@ static void dodge_enemy(uint8_t n)
 chosen:
     /* DoEvasiveMove: the evade step replaces the normal movement for
      * this batch.  Our Y grows downward, so the arcade's Y-up
-     * increment is negated. */
-    dodgeDx = evadeDx[dir];
-    dodgeDy = (int16_t)-evadeDyUp[dir];
+     * increment is negated.  The arcade's evade move is 1 px per
+     * gated move - the same rate as the bomb's normal motion - so the
+     * unit-direction step is scaled by the bomb's current speed. */
+    {
+        int32_t spd8 = sqrt8_8((uint32_t)((int32_t)g_enemies[n].vx *
+                                          g_enemies[n].vx +
+                                          (int32_t)g_enemies[n].vy *
+                                          g_enemies[n].vy)) >> 8;
+        dodgeDx = (int16_t)((evadeDx[dir] * spd8) >> 8);
+        dodgeDy = (int16_t)-((evadeDyUp[dir] * spd8) >> 8);
+    }
     dodgeOn = 1;
 }
 
@@ -1218,6 +1241,26 @@ chosen:
 void entities_update_enemies(void)
 {
     uint8_t k;
+    uint8_t i;
+
+    /* Arcade full-speed rule (CheckWaveDone $5a1e-$5a38): once the
+     * player has no unfired ABMs, no in-flight ABMs and no explosions,
+     * the movement delay zeroes and everything moves at 1 px per frame
+     * until the wave ends.  The flag is cleared at wave start. */
+    {
+        uint8_t fs = (uint8_t)(g_abmActive == 0 && g_expActive == 0 &&
+                               g_ammoBase == 0 && g_ammoReserve == 0);
+        if (fs != g_fullSpeed) {
+            g_fullSpeed = fs;
+            if (fs != 0) {
+                for (i = 0; i < MAX_ENEMIES; ++i) {
+                    if (g_enemies[i].alive) {
+                        enemy_aim_velocity(i, ICBM_SPD_FULL);
+                    }
+                }
+            }
+        }
+    }
 
     if (neoGetTimer32() >= g_nextSpawn) {
         spawn_enemy();

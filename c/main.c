@@ -174,6 +174,7 @@ static void game_start_wave(void)
     g_waveSplitSpawned = 0;
     g_waveMirvSplit = 0;
     g_citiesDestroyedWave = 0;      /* arcade cities_destroyed          */
+    g_fullSpeed = 0;                /* arcade clears full_speed_flag    */
     g_nextSpawn = neoGetTimer32() + 50;
 
     /* Flyers: each wave from wave 2 can schedule a jet and a saucer

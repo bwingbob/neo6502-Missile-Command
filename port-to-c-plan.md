@@ -921,6 +921,75 @@ rubble would just waste the missile, documented deviation).
 
 
 
+## Phase 16 - Arcade speeds (playtest follow-up) - **DONE**
+
+The user asked to verify the ABM and incoming-missile velocities
+against the original arcade code (the rev 3 disassembly) and make the
+game match.  Findings and changes:
+
+- **Incoming missiles/bombs** (rev 3): each moves 1 px along its path
+  every (delay + 1) frames at 60 Hz; the per-wave delay comes from
+  icbm_spd_frac/int_tbl ($60a3/$60b2, 15 entries, wave capped 15):
+  $04.$d0 at wave 1 down to $00.$00 at wave 15 - i.e. native px/s =
+  60/(D+1), from 10.3 px/s (wave 1) to 60 px/s (wave 15).  The counter
+  ratchets (whole part decrements per frame; on underflow add D and
+  move everything one step), so the long-run rate is exactly
+  1/(D+1).  The native fall is ~200 px (spawn y222 down-up coords to
+  the city line at ~22).  The .bsc formula ((90+12w)*64/25, cap 819)
+  was 2x the arcade at wave 1 and flattened to 80 px/s.
+- **ABMs** (rev 3 UpdateAbms $53dd-$53e8): 3 path-units per frame from
+  the OUTER launchers, 7 from the MIDDLE one (start x $7b).  Our
+  single central base maps to the middle launcher.  The .bsc's fixed
+  12 px/tick (=300 px/s) sits between the two.
+- **Full-speed rule** (CheckWaveDone $5a1e-$5a38): once the player has
+  no unfired ABMs, no in-flight ABMs and no explosions, the movement
+  delays zero (everything moves 1 px/frame, 60 native px/s) until the
+  wave ends; cleared at wave start ($5b4b).  Not in the .bsc at all.
+- **Adaptation to our geometry**: our fall is 212 px vs the arcade's
+  ~200 (x1.06); our city layout is wider (spans 250 px vs 164), so no
+  single scale matches every shot.  Calibrations (documented):
+  falls are scaled x1.06 so FALL TIMES match the arcade exactly
+  (px/s = 63.6/(D+1), 8.8 px/tick = px/s * 10.24); ABMs use the
+  middle-launcher ratio 7 x the full-speed rate = 4557 (8.8) =
+  445 px/s, which matches the arcade on vertical shots - horizontal
+  shots are proportionally longer in our wider layout (true since
+  the .bsc too).  Wave 15 and full speed share 651.
+- **Implementation**: the per-wave table in entities.c (enemy_speed,
+  superseding the .bsc formula); the velocity block factored out of
+  entities_spawn_enemy_at into enemy_aim_velocity(i, speed) with a
+  new Enemy.tx field (the re-aim needs the target x); g_fullSpeed
+  (arcade full_speed_flag) evaluated per frame in update_enemies,
+  rescaling every in-flight enemy on the 0->1 transition; the
+  smart-bomb evade step now scales with the bomb's speed (the
+  arcade's evade move is 1 px per gated move - the same rate as
+  normal motion); wave start clears the flag.  ABM_VSCALE 4557
+  supersedes the .bsc ABM_SPEED 12.
+- **Verified** (targettest rows G/H/I): wave-1 vertical spawn vy=112,
+  wave-15 vy=651, and one real update_enemies pass with no
+  ammo/ABMs/explosions re-aims the in-flight enemy to 651 (0,651).
+  smarttest re-run: the speed-scaled dodge shows ST=-8,0 (a full
+  sideways evade at the wave-7 rate), DODGE=1, no trail, art probes
+  unchanged.  enetest completes all 48 frames with the new speeds
+  (wave-12 vy=641 straight-down; magnitude checks on the diagonals);
+  abmtest/enetest's .bsc velocity parity is superseded by the arcade
+  speeds (their kernel/oracle structure remains).  exptest,
+  soundtest, planetest, flowtest (Y/N), targettest, bench (20.12
+  cs/cycle) and the in-game regression all pass.
+- **Harness bug found and fixed (enetest)**: enetest crashed the
+  emulator (0xC0000005 in its sprite compositor, fixed offset
+  0x1af2d) once the smart head sprite was driven without a prior
+  sprite-system reset.  enetest now calls render_load_bank +
+  render_init_sprites (neoSpritesReset) before any sprite API use -
+  the real game always does this at boot, so there is no game bug.
+  This corrects the Phase 14 note that blamed the environment: the
+  rapid-relaunch black-window failure is real and separate, but the
+  recurring enetest crash was the missing sprite reset.  spritetest
+  (throwaway, deleted) isolated that paced/held/hidden/moved sprite
+  states at partial boxes are all safe - only the un-reset harness
+  crashed.
+
+
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

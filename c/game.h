@@ -71,9 +71,24 @@
                                  * arcade's round-robin overwrite).    */
 #define TRAIL_VERTS     32      /* bounded smart-trail ring (.bsc line 172) */
 
-/* ABM flight (.bsc lines 48-49): 12 px per simulation tick, 8.8 velocity. */
-#define ABM_SPEED       12
-#define ABM_VSCALE      (ABM_SPEED * 256)
+/* ABM flight.  The arcade's UpdateAbms ($53dd-$53e8) moves each ABM 3
+ * path-units per frame from the OUTER launchers and 7 from the MIDDLE
+ * one; our single central base maps to the middle launcher.  Scaled to
+ * our playfield (see the ICBM note below): 7 units/frame * 60 Hz * 1.06
+ * = 445 px/s = 17.8 px per 4 cs tick (the .bsc's fixed 12 px/tick is
+ * superseded). */
+#define ABM_VSCALE      4557
+
+/* Incoming speed per wave (8.8 px per 4 cs tick), ported from the
+ * arcade's icbm_spd tables ($60a3/$60b2, rev 3).  The arcade moves each
+ * missile 1 px every (delay + 1) frames at 60 Hz, the per-wave delay D
+ * giving 60/(D+1) native px/s (the native fall is ~200 px: spawn y222
+ * down to the city line at ~22).  Our fall is 212 px, so speeds are
+ * scaled x1.06 to match the arcade's fall times: px/s = 63.6/(D+1), and
+ * the 8.8 px/tick value = px/s * 10.24 (25 ticks/s).  Wave 15+ and the
+ * arcade's full-speed mode ($5a2e zeroes the delay) share the last
+ * entry.  The .bsc's (90+12w)*64/25 cap-819 formula is superseded. */
+#define ICBM_SPD_FULL   651
 
 /* X-zone buckets exist in .bsc as a CPU optimisation; the C port scans the
  * 8 slots linearly and does not use them (port-to-c-plan.md, deviation 1). */
@@ -147,6 +162,10 @@ extern uint8_t   g_cityStartNewGame;
 extern uint8_t   g_citiesDestroyedWave;  /* destroyed this wave (arcade
                                           * cities_destroyed; feeds the
                                           * 3-city target cap)          */
+extern uint8_t   g_fullSpeed;           /* arcade full_speed_flag: no
+                                         * ABMs/explosions/ammo left ->
+                                         * everything moves at 1 px per
+                                         * frame until the wave ends   */
 extern uint16_t  g_waveToSpawn;
 extern uint16_t  g_smartToSpawn;
 extern uint16_t  g_waveSpawned;

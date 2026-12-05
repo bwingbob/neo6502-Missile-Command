@@ -37,6 +37,7 @@ uint8_t   g_blitErr;
 uint8_t   g_fireWas;
 uint8_t   g_cityStartNewGame;
 uint8_t   g_citiesDestroyedWave;
+uint8_t   g_fullSpeed;
 uint16_t  g_waveToSpawn;
 uint16_t  g_smartToSpawn;
 uint16_t  g_waveSpawned;
