@@ -259,6 +259,8 @@ int main(void)
     g_lastMove = neoGetTimer32();
     /* .bsc lines 73-74: blit.enabled = exists("BLIT.ENABLE"). */
     g_blitEnabled = file_exists("BLIT.ENABLE");
+    /* .bsc lines 76-85: verify the bank leaves room for the cache. */
+    scenery_blit_header_check();
 
     render_init_sprites();          /* .bsc line 197 (aim still 0,0)  */
     ui_show_title();                /* stub; .bsc Show.Title          */

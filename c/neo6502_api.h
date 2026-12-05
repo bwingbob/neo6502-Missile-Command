@@ -122,6 +122,9 @@
 #ifndef API_GROUP_SOUND
 #define API_GROUP_SOUND         8
 #endif
+#ifndef API_GROUP_BLITTER
+#define API_GROUP_BLITTER       12
+#endif
 #ifndef API_FN_RESET_SOUND
 #define API_FN_RESET_SOUND      1
 #endif

@@ -255,18 +255,7 @@ void render_begin_playfield(void)
     render_draw_background();
     render_refresh_cities();
     render_draw_base(0);
-    if (g_blitEnabled) {
-        /* .bsc line 840: capture the pristine scenery strip (rows 190-239)
-         * from video RAM into the graphics-bank cache at $90:$4000. */
-        g_blitErr = neoBlitSimple(NEO_PAGE_VIDEO0, 60800u,
-                                  NEO_PAGE_GRAPHICS, 0x4000, 16000);
-        while (neoBlitterBusy() != 0) {
-            /* DMA completion (BASIC Blit.Wait). */
-        }
-        if (g_blitErr == 0) {
-            g_blitValid = 1;
-        }
-    }
+    scenery_capture();              /* .bsc lines 839-842 */
     neoSpriteSet(0, g_aim.x, g_aim.y, 0, 0, NEO_ANCHOR_C);
     g_aim.drawnX = g_aim.x;
     g_aim.drawnY = g_aim.y;

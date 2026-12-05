@@ -418,17 +418,36 @@ is kept as a regression tool until the Phase 9 cleanup.
   sprite occludes console glyphs near the aim point with blink-phase
   flakiness.
 
-## Phase 7 — Scenery blitter cache
+## Phase 7 — Scenery blitter cache — **DONE**
 
-- Port `Blit.Wait`, `Blit.Simple`, `Blit.Cache.Patch`,
-  `Restore.Scenery.Band` into `scenery.c`, default-on, with the BASIC-restore
-  fallback near active explosions and the header check (blit.gfx.end ≤ $4000)
-  from `.bsc` lines 73–95. Keep the same error-reporting (never silent).
-- `PAPER_*`/clearing interplay: capture the cache after the clean playfield,
-  refresh city/base regions after repaint — same order as `.bsc`.
-- Acceptance: `neoReadPixel` spot-checks (printed via a debug build) match
-  the pristine playfield after restores; frame-time delta measured; complex
-  blit used where `.bsc` uses it.
+- `scenery.c` completes the cache: `scenery_blit_wait` (.bsc `Blit.Wait`:
+  acceptance poll, busy query, DERROR check, loop until idle),
+  `scenery_blit_simple` (.bsc `Blit.Simple`: fatal on DERROR - the .bsc
+  prints `BLITTER ERROR n` and ends; the C ports that via `exit(0)`
+  instead of the earlier silent `g_blitErr`), `scenery_capture`
+  (Begin.Playfield's capture), the real `scenery_patch_city` (.bsc
+  `Blit.Cache.Patch`: zeroes the 24-byte descriptor area, builds src
+  (video row 194, stride 320, h 20, w 17) and dst ($90:$4000+1280+x)
+  descriptors, and issues the COMPLEX blit - group 12 function 3 - the
+  same call shape the .bsc uses), and `scenery_blit_header_check`
+  (.bsc lines 76-85: copies the bank header via a 4-byte blit and
+  validates flag byte 1 and end = 256+(tiles+spr16)*128+spr32*512 <=
+  $4000, printing `BLITTER: GRAPHICS MEMORY IN USE` and exiting
+  otherwise). `Restore.Scenery.Band`'s blit branch now goes through
+  `scenery_blit_simple`.
+- Boot order matches .bsc: gload, BLIT.ENABLE probe, header check,
+  then the game. Our graphics.gfx (tiles 0, spr16 14, spr32 0) passes:
+  end = 2048 <= $4000.
+- **Verified** (`c/blittest.c`, eleven pixel probes asserted via smoke,
+  all .bsc-derived values): playfield + capture; destroy city 2's
+  pixels, repaint, patch; wipe the whole band, restore via the blit
+  branch - city 2's body comes back from the PATCHED cache region
+  (P1=4), everything else from the pristine capture (P2-P6); then a
+  live low explosion forces the BASIC fallback branch and every probe
+  matches again (Q1-Q5). The complex blit is exercised exactly where
+  the .bsc uses it.
+- In-game regression: status + ESC to NeoBASIC passes with the cache
+  active (capture/patch/restore run during normal play).
 
 ## Phase 8 — Game flow
 

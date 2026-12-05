@@ -1,21 +1,140 @@
-/* scenery.c - blitter scenery cache (Phase 7) and the .bsc BASIC restore
- * fallback (Restore.Scenery.Band, lines 1726-1763), which Phase 5a's trail
- * clearing already needs. */
+/*
+ * scenery.c - blitter scenery cache (Phase 7) and the .bsc BASIC restore
+ * fallback (Restore.Scenery.Band, lines 1726-1763).
+ *
+ * .bsc mapping (missile_command.bsc is the source of truth):
+ *   Blit.Wait        -> scenery_blit_wait (busy-query loop + fatal errors)
+ *   Blit.Simple      -> scenery_blit_simple (param block + fatal errors)
+ *   Blit.Cache.Patch -> scenery_patch_city (complex blit, video -> cache)
+ *
+ * Every blitter error prints "BLITTER ERROR n" and ends the program,
+ * exactly like the .bsc (failures are never silent).
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "scenery.h"
 #include "render.h"
 #include "entities.h"
 
-void scenery_patch_city(int16_t x)
+/* .bsc blit.area (alloc 24 at boot): src descriptor + dst descriptor. */
+static uint8_t blitArea[24];
+
+/* ------------------------------------------------------------------ */
+/* Blit.Wait / Blit.Simple (lines 1670-1696)                            */
+/* ------------------------------------------------------------------ */
+
+/* .bsc: print "BLITTER ERROR n" and end. */
+static void scenery_blit_error(void)
 {
-    (void)x;
-    /* Phase 7: port .bsc Blit.Cache.Patch (lines 1698-1725). */
+    printf("BLITTER ERROR %u\n", (unsigned)NEO_ERR);
+    exit(0);                        /* .bsc end */
 }
 
-/* .bsc Restore.Scenery.Band: with a valid cache, blit the pristine strip
- * back over rows 190-239 unless a live explosion sits low enough to be
- * wiped by the full-strip copy; otherwise redraw ridge, ground, cities
- * and base across the clipped x range. */
+/* .bsc Blit.Wait: poll command acceptance, issue the busy query, wait
+ * for acceptance, check DERROR, repeat until the blitter is idle. */
+static void scenery_blit_wait(void)
+{
+    uint8_t busy;
+
+    do {
+        while (NEO_CMD != 0) {
+            /* acceptance */
+        }
+        NEO_FN = 1;
+        NEO_CMD = API_GROUP_BLITTER;
+        while (NEO_CMD != 0) {
+            /* acceptance */
+        }
+        if (NEO_ERR != 0) {
+            scenery_blit_error();
+        }
+        busy = NEO_GET8(0);
+    } while (busy != 0);
+}
+
+/* .bsc Blit.Simple: wait, write the parameter block, issue function 2,
+ * wait for acceptance, check DERROR, wait for DMA completion. */
+static void scenery_blit_simple(uint8_t sp, uint16_t sa, uint8_t dp,
+                                uint16_t da, uint16_t count)
+{
+    scenery_blit_wait();
+    neoBlitSimple(sp, sa, dp, da, count);
+    if (NEO_ERR != 0) {
+        scenery_blit_error();
+    }
+    scenery_blit_wait();
+}
+
+/* ------------------------------------------------------------------ */
+/* Blit.Cache.Patch (lines 1698-1724)                                   */
+/* ------------------------------------------------------------------ */
+
+/* Refresh the cached strip's city/base block (17x20 at video row 194)
+ * from the framebuffer after a repaint, via the complex blit. */
+void scenery_patch_city(int16_t x)
+{
+    uint16_t srcAddr;
+    uint16_t dstAddr;
+
+    if (g_blitValid == 0) {
+        return;
+    }
+    memset(blitArea, 0, sizeof(blitArea));
+
+    srcAddr = (uint16_t)(62080u + x);           /* video row 194      */
+    blitArea[0] = (uint8_t)(srcAddr & 0xFF);
+    blitArea[1] = (uint8_t)(srcAddr >> 8);
+    blitArea[2] = NEO_PAGE_VIDEO0;
+    blitArea[4] = 320 & 0xFF;                   /* stride             */
+    blitArea[5] = 320 >> 8;
+    blitArea[9] = 20;                           /* height             */
+    blitArea[10] = 17;                          /* width              */
+
+    dstAddr = (uint16_t)(0x4000u + 1280u + x);  /* cache row 194      */
+    blitArea[12] = (uint8_t)(dstAddr & 0xFF);
+    blitArea[13] = (uint8_t)(dstAddr >> 8);
+    blitArea[14] = NEO_PAGE_GRAPHICS;
+    blitArea[16] = 320 & 0xFF;
+    blitArea[17] = 320 >> 8;
+
+    scenery_blit_wait();
+    NEO_SET8(0, 0);                             /* action: copy       */
+    NEO_SET16(1, (uint16_t)blitArea);
+    NEO_SET16(3, (uint16_t)(blitArea + 12));
+    NEO_CALL(API_GROUP_BLITTER, 3);
+    while (NEO_CMD != 0) {
+        /* acceptance */
+    }
+    if (NEO_ERR != 0) {
+        scenery_blit_error();
+    }
+    scenery_blit_wait();
+}
+
+/* .bsc Begin.Playfield lines 839-842: capture the pristine strip once
+ * the clean playfield (ridge, cities, base) is drawn.  Errors are fatal
+ * in scenery_blit_simple, mirroring .bsc Blit.Simple. */
+void scenery_capture(void)
+{
+    if (g_blitEnabled == 0) {
+        return;
+    }
+    scenery_blit_simple(NEO_PAGE_VIDEO0, 60800u,
+                        NEO_PAGE_GRAPHICS, 0x4000, 16000);
+    g_blitValid = 1;                /* .bsc line 841 */
+}
+
+/* ------------------------------------------------------------------ */
+/* Restore.Scenery.Band (lines 1726-1763)                               */
+/* ------------------------------------------------------------------ */
+
+/* With a valid cache, blit the pristine strip back over rows 190-239
+ * unless a live explosion sits low enough to be wiped by the full-strip
+ * copy; otherwise redraw ridge, ground, cities and base across the
+ * clipped x range. */
 void scenery_restore_band(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
 {
     uint8_t useBlit = g_blitValid;
@@ -35,11 +154,8 @@ void scenery_restore_band(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
     }
     if (useBlit) {
         if (y2 >= 190) {
-            neoBlitSimple(NEO_PAGE_GRAPHICS, 0x4000,
-                          NEO_PAGE_VIDEO0, 60800u, 16000);
-            while (neoBlitterBusy() != 0) {
-                /* DMA completion (BASIC Blit.Wait). */
-            }
+            scenery_blit_simple(NEO_PAGE_GRAPHICS, 0x4000,
+                                NEO_PAGE_VIDEO0, 60800u, 16000);
         }
     } else {
         if (y2 >= 190) {
@@ -74,3 +190,29 @@ void scenery_restore_band(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* Bank header check (.bsc lines 76-85)                                 */
+/* ------------------------------------------------------------------ */
+
+/* With BLIT.ENABLE, copy the graphics-bank header into the descriptor
+ * area and verify the bank leaves the cache strip ($90:$4000..$7FFF)
+ * free: header byte 0 must be 1 and the bank's end must not exceed
+ * $4000.  Prints and exits like the .bsc otherwise. */
+void scenery_blit_header_check(void)
+{
+    uint32_t end256;
+
+    if (g_blitEnabled == 0) {
+        return;
+    }
+    memset(blitArea, 0, sizeof(blitArea));
+    scenery_blit_simple(NEO_PAGE_GRAPHICS, 0, NEO_PAGE_CPU,
+                        (uint16_t)blitArea, 4);
+    /* .bsc: 256+(peek(1)+peek(2))*128+peek(3)*512. */
+    end256 = 256u + ((uint32_t)blitArea[1] + blitArea[2]) * 128u +
+             (uint32_t)blitArea[3] * 512u;
+    if (blitArea[0] != 1 || end256 > 0x4000u) {
+        printf("BLITTER: GRAPHICS MEMORY IN USE\n");
+        exit(0);                    /* .bsc end */
+    }
+}
