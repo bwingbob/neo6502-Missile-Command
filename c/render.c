@@ -17,6 +17,7 @@
 #include "render.h"
 #include "scenery.h"
 #include "entities.h"
+#include "input.h"
 
 /* ------------------------------------------------------------------ */
 /* Graphics bank (.bsc line 18: gload "graphics.gfx")                   */
@@ -408,8 +409,74 @@ void render_draw_explosion(uint8_t n)
     g_explosions[n].drawn = stage;
 }
 
+/* .bsc Draw.Enemy.Trail (lines 1798-1817): the full polyline from the
+ * spawn point through the bend ring to the current position. */
+void render_draw_enemy_trail(uint8_t n)
+{
+    uint8_t c = 1;
+    uint8_t j;
+
+    if (g_enemies[n].alive == 0) {
+        return;
+    }
+    if (g_enemies[n].kind == 1) {
+        c = 6;
+    }
+    if (g_enemies[n].kind == 2) {
+        c = 5;
+    }
+    if (g_enemies[n].vtxN > 0) {
+        render_draw_trail_segment(g_enemies[n].sx, g_enemies[n].sy,
+                                  g_enemies[n].vtx[0], g_enemies[n].vty[0],
+                                  c);
+        for (j = 0; j + 1 < g_enemies[n].vtxN; ++j) {
+            render_draw_trail_segment(g_enemies[n].vtx[j],
+                                      g_enemies[n].vty[j],
+                                      g_enemies[n].vtx[j + 1],
+                                      g_enemies[n].vty[j + 1], c);
+        }
+        render_draw_trail_segment(
+            g_enemies[n].vtx[g_enemies[n].vtxN - 1],
+            g_enemies[n].vty[g_enemies[n].vtxN - 1],
+            g_enemies[n].x, g_enemies[n].y, c);
+    } else {
+        render_draw_trail_segment(g_enemies[n].sx, g_enemies[n].sy,
+                                  g_enemies[n].x, g_enemies[n].y, c);
+    }
+}
+
+/* .bsc Redraw.Dynamic (lines 1828-1850): repaint every live ABM trail,
+ * enemy trail and explosion after a clear crossed them; forces the ammo
+ * dots to redraw next frame. */
 void render_redraw_dynamic(void)
 {
-    /* Phase 6: repaint live trails, explosions and the crosshair after a
-     * deferred clear (.bsc Redraw.Dynamic, lines 1828-1851). */
+    uint8_t i;
+
+    for (i = 0; i < ABM_SLOTS; ++i) {
+        if (g_abms[i].alive) {
+            neoGfxColour(3);
+            neoGfxSolid(0);
+            neoDrawLine(160, 196, g_abms[i].x, g_abms[i].y);
+            if (g_mousePresent) {
+                input_read_mouse();
+            }
+        }
+    }
+    for (i = 0; i < MAX_ENEMIES; ++i) {
+        if (g_enemies[i].alive) {
+            render_draw_enemy_trail(i);
+            if (g_mousePresent) {
+                input_read_mouse();
+            }
+        }
+    }
+    for (i = 0; i < EXP_SLOTS; ++i) {
+        if (g_explosions[i].alive) {
+            render_draw_explosion(i);
+            if (g_mousePresent) {
+                input_read_mouse();
+            }
+        }
+    }
+    g_ammoDrawn = -1;
 }

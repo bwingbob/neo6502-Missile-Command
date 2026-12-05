@@ -392,6 +392,32 @@ is kept as a regression tool until the Phase 9 cleanup.
   impacts, which are verbatim ports of the same blocks but lack
   oracle-compared checkpoints.
 
+## Phase 6 — Rendering and deferred repaints — **DONE**
+
+- `render.c` ports `Draw.Enemy.Trail` (the polyline from the spawn point
+  through the bend ring to the current position, per-kind colours) and
+  the real `Redraw.Dynamic` (repaint every live ABM trail, enemy trail
+  and explosion; per-slot mouse re-reads; `ammo.drawn = -1` to force the
+  dots to redraw). `Draw.Trail.Segment`, `Draw.Frame`, `Draw.Aim`,
+  `Clear.Enemy.Trail`, `Clear.ABM.Trail` and the defer/pending wiring
+  already landed in Phases 2-5.
+- **Verified** (`c/redtest.c`, pixel probes asserted via smoke): the
+  real chain - explosion kills an enemy during a deferred pass, the
+  trail clear requests a repaint, the flush repaints the surviving ABM
+  trail through the cleared band (`P1=3` at a pixel the clear wiped),
+  the dead enemy's trail stays cleared (`P2=0`), the explosion renders
+  (`P4=14`), and `ammo.drawn` is flagged (`A-1`). Probe positions derive
+  from the .bsc semantics (EFLA line placement, trail bbox).
+- No .bsc oracle for this phase: BASIC cannot read the framebuffer, so
+  the gate is .bsc-derived pixel probes (as in Phase 3) plus visual
+  comparison.
+- In-game: deferred repaints live during play; firing consumes ammo
+  (`ABM 30 -> 29, BASE 10 -> 9` asserted); enemy trails, blasts, cities
+  and status all render (screenshot vs the BASIC build's known
+  layout). Known decode artifact recorded in the skill: the crosshair
+  sprite occludes console glyphs near the aim point with blink-phase
+  flakiness.
+
 ## Phase 7 — Scenery blitter cache
 
 - Port `Blit.Wait`, `Blit.Simple`, `Blit.Cache.Patch`,

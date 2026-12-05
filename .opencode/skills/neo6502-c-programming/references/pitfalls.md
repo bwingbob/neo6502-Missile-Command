@@ -367,6 +367,15 @@ not `x=10`. When asserting pixels on a drawn line, probe mid-block pixels
 or endpoints, not step boundaries; BASIC and C get identical output
 because both go through the same firmware routine.
 
+### Crosshair sprite occludes console glyphs
+
+The crosshair sprite renders over the console cells near the aim point
+(sprites composite above the text layer), and its `$80`/`$81` blink
+frames occlude different pixels. Console assertions on cells near the
+aim position (e.g. the `ABM ...` status row when the aim sits at
+`(8,8)`) can flake with the blink phase. Assert rows away from the aim,
+or accept one retry; a flaked status row is not a program bug.
+
 ### Never pipe program input to emulator stdin
 
 The emulator reads SDL keyboard events. Piping stdin does nothing useful and can
