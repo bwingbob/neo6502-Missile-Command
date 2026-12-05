@@ -33,7 +33,7 @@ documented here and in [`../port-to-c-plan.md`](../port-to-c-plan.md).
 | cc65 / `cl65` | 65C02 compiler and linker | `build.sh` uses `$CL65`, `cl65` on `PATH`, `/tmp/neocskill/cc65/bin/cl65`, or `~/cc65/bin/cl65`. |
 | PeteGollan `Neo6502-programs` | `crt0.o`, `none.lib`, `api.lib`, headers | Vendored at `.opencode/skills/neo6502-c-programming/vendor/Neo6502-programs`; fetch it with the setup script below. |
 | Python 3 + `exec.zip` | Package `mc.nee` into `mc.neo` | Auto-found in `../neo6502/exec.zip` or `~/Documents/neo6502/exec.zip`; override with `NEO_EXECZIP`. |
-| `neo` emulator | Run the packaged program | Either on `PATH` or invoked by full path. |
+| `neo` emulator | Run the packaged program | The Neo6502 emulator (`neo.exe` on Windows), **not** the unrelated `neo-cli` package. Either on `PATH` or invoked by full path. |
 | `../storage/graphics.gfx` | Sprite bank (crosshair, flyers, smart heads) | Present in the repository; must be the current 17-sprite bank. |
 
 Fetch the cc65 runtime once:
@@ -104,20 +104,44 @@ are ignored by git. Do not edit them by hand.
 
 ## Run
 
+`neo` below means the **Neo6502 emulator** (`neo.exe` on Windows), not the
+unrelated `neo-cli` package. On this machine the emulator is at
+`T:\bobwi\Projects\neo6502\neo.exe` and is not on `PATH`, so invoke it by full
+path.
+
 Run from the **project root** so the emulator's storage maps to the repository
-`storage/` directory (or pass the path explicitly):
+`storage/` directory. In PowerShell:
+
+```powershell
+& 'T:\bobwi\Projects\neo6502\neo.exe' 'c\mc.neo' 'keys'
+```
+
+If the emulator directory is on `PATH`, the shorter form works:
 
 ```sh
 neo c/mc.neo keys
 ```
 
+Note the program path: from the project root it is `c/mc.neo` (or `c\mc.neo`);
+after `cd c` it is `mc.neo`. `neo mc.neo keys` from the project root will not
+find the file.
+
 `keys` is an emulator loader argument that lets the program receive `ESC`
 (without it, a bare `ESC` closes the emulator; `Ctrl+ESC` still does).
-On Windows the VS Code task uses:
+The VS Code task **C: run emulator** uses the same full-path command.
+
+To make `neo` available in new terminals, add the emulator directory to your
+user `PATH` once:
 
 ```powershell
-& 'T:\bobwi\Projects\neo6502\neo.exe' 'c\mc.neo' 'keys'
+$emulator = 'T:\bobwi\Projects\neo6502'
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+[Environment]::SetEnvironmentVariable(
+    'Path', "$userPath;$emulator", 'User')
 ```
+
+Close and reopen the terminal, then `neo c/mc.neo keys` works from the project
+root.
 
 If the emulator cannot see the repository storage, pass it:
 
