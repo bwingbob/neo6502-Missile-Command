@@ -859,9 +859,60 @@ capture_y - 4 (the capture's 6-row band, rows 210-215, lands on our
   within 5 px, gameplay anchors kept; palette greens/blues are the
   firmware's nearest entries, not the capture's exact RGB.
 
+## Phase 14 - Arcade target selection (playtest follow-up) - **DONE**
+
+The user reported that in later stages the missiles focus on the
+launcher and ignore the remaining cities.  Root cause in the port: the
+.bsc-derived spawn_target redirected every missile whose rolled city
+was already dead to the base, so with few cities left most missiles
+piled onto it.  The arcade does not do that - SetIcbmTarget
+($5791-$580b) picks randomly among UNTARGETED ALIVE cities, and aims
+at a silo only when no untargeted city remains, or once its per-wave
+cap is reached: destroyed-this-wave + currently-targeted-live cities
+>= 3 (so a wave never destroys more than 3 cities).  When everything
+alive is already targeted it re-picks (the arcade: any of its 9 ground
+targets alive or dead; the port picks a random ALIVE target - bombing
+rubble would just waste the missile, documented deviation).
+
+- Ported as entities_pick_target (adapted to 6 cities + 1 base;
+  "targeted" = an in-flight missile aims at that city/base);
+  entities_pick_rnd_bit picks a random set bit.  Used by Spawn.Enemy,
+  Split.Enemy (the arcade's SplitMirv runs each child through the full
+  SetIcbmTarget at $577a - the .bsc's (target+1+2k)%7 formula is
+  superseded) and the flyer MIRV drop.  The old spawn_target fallback
+  is gone.
+- g_citiesDestroyedWave (arcade cities_destroyed, wave-scoped): reset
+  in game_start_wave, counted in destroy_city only when the city stays
+  dead (a spare rebuild does not count).  Feeds the 3-city cap.
+- Behaviour change to flag: from the arcade, once a wave has
+  destroyed/targeted 3 cities, the REST of the wave aims at the
+  launcher - remaining cities are protected until the next wave.
+  That is the original's design.
+- Verified by c/targettest.c (srand-seeded, 200 picks per scenario,
+  row = 0 when every pick is correct): A all-alive spread (cities
+  only, all six appear, never the base), B solo alive city always
+  picked, C all-dead -> base, D cap reached with a targeted city ->
+  base, E cap + base targeted -> doubles up on the targeted city,
+  F everything targeted -> doubles up on the alive city.  All 0.
+  enetest/smarttest/planetest/flowtest (Y/N replay)/bench and the
+  in-game regression re-run clean.
+- Harness/environment note: while re-running the suite back-to-back,
+  the emulator intermittently started with a BLACK (never-rendered)
+  window and later died with 0xC0000005 inside its sprite compositor
+  (_SPXORDrawForwardLine, fixed fault offset), which looked like a
+  smart-head-sprite bug.  Ruled out: not the head sprite itself
+  (spritetest-style isolated sets, moving positions and never-defined
+  slot hides all survive), not sound, not the split path, not the
+  target code - the same enetest.neo runs 12 s alive three times in a
+  row once the launches are spaced out.  The crashes were renderer
+  initialisation failures under rapid emulator relaunching; harness
+  runs now cool down between emulator launches.
+
+
+
+
+
 ## Suggested order of work (task-sized)
-
-
 
 1. Phase 0 scripts + VS Code files + hello gate.
 2. Phase 1 wrapper harness (incl. `neo6502_api.c` fixes it exposes).

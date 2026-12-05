@@ -571,16 +571,112 @@ void entities_spawn_enemy_at(uint8_t i, uint8_t kind, uint8_t target,
 }
 
 /* Target helper: fall back to the base (6) when the chosen city is dead. */
-static uint8_t spawn_target(uint8_t t)
+/* superseded: both callers now use entities_pick_target (arcade          */
+/* SetIcbmTarget logic).                                                   */
+
+/* ------------------------------------------------------------------ */
+/* Target selection - ported from the ARCADE's SetIcbmTarget ($5791-    */
+/* $580b), replacing the .bsc-derived fallback.  The .bsc  */
+/* redirected every missile whose rolled city was already dead to the   */
+/* launcher, so later waves piled onto the base and ignored the         */
+/* remaining cities.  The arcade instead picks randomly among           */
+/* UNTARGETED ALIVE cities, and aims at a silo only when no untargeted  */
+/* city is left - or once its per-wave cap is reached:                  */
+/*                                                                      */
+/*   destroyed-this-wave + currently-targeted-live cities >= 3          */
+/*     -> aim at a silo (so a wave never destroys more than 3 cities)   */
+/*                                                                      */
+/* Adaptation to our layout: the arcade has three silos, we have one    */
+/* base (target 6).  When everything alive is already targeted the      */
+/* arcade picks any of its 9 ground targets alive or dead; bombing      */
+/* rubble only wastes the missile here, so the port picks a random      */
+/* ALIVE target - documented deviation.                                 */
+/* ------------------------------------------------------------------ */
+
+/* Pick a random set bit of the mask (mask != 0). */
+uint8_t entities_pick_rnd_bit(uint8_t mask)
 {
-    if (t < 6 && g_cityAlive[t] == 0) {
-        t = 6;
+    uint8_t count = 0;
+    uint8_t n;
+    uint8_t pick;
+
+    for (n = 0; n < 8; ++n) {
+        if ((mask & (1u << n)) != 0) {
+            count += 1;
+        }
     }
-    return t;
+    pick = (uint8_t)(rand() % count);
+    for (n = 0; n < 8; ++n) {
+        if ((mask & (1u << n)) != 0) {
+            if (pick == 0) {
+                return n;
+            }
+            pick = (uint8_t)(pick - 1);
+        }
+    }
+    return 0;                       /* unreachable */
+}
+
+uint8_t entities_pick_target(void)
+{
+    uint8_t targ = 0;        /* cities aimed at by in-flight missiles */
+    uint8_t baseTarg = 0;
+    uint8_t live = 0;        /* alive cities                          */
+    uint8_t untarg;
+    uint8_t targLive = 0;
+    uint8_t n;
+    uint8_t t;
+
+    for (n = 0; n < MAX_ENEMIES; ++n) {
+        if (g_enemies[n].alive == 0) {
+            continue;
+        }
+        t = g_enemies[n].target;
+        if (t < CITY_COUNT) {
+            targ = (uint8_t)(targ | (1u << t));
+        } else {
+            baseTarg = 1;
+        }
+    }
+    for (n = 0; n < CITY_COUNT; ++n) {
+        if (g_cityAlive[n] != 0) {
+            live = (uint8_t)(live | (1u << n));
+            if ((targ & (1u << n)) != 0) {
+                targLive += 1;
+            }
+        }
+    }
+    untarg = (uint8_t)(live & (uint8_t)~targ);
+
+    if ((uint8_t)(g_citiesDestroyedWave + targLive) >= 3) {
+        /* The wave's city quota is spent: aim at the base (the arcade's
+         * silo); if the base is already targeted, double up on an
+         * already-targeted city. */
+        if (baseTarg == 0) {
+            return CITY_COUNT;
+        }
+        if ((targ & live) != 0) {
+            return entities_pick_rnd_bit((uint8_t)(targ & live));
+        }
+    } else {
+        if (untarg != 0) {
+            return entities_pick_rnd_bit(untarg);
+        }
+        if (baseTarg == 0) {
+            return CITY_COUNT;
+        }
+    }
+    /* Everything alive is already targeted: pick a random alive target
+     * (cities; the base is targeted in every path that reaches this). */
+    if (live == 0) {
+        return CITY_COUNT;
+    }
+    return entities_pick_rnd_bit(live);
 }
 
 /* .bsc Spawn.Enemy (lines 1025-1094): the rand-driven choices (spawn x,
- * kind of smart waves, target city) are not parity-compared. */
+ * kind of smart waves) are not parity-compared; the target now comes
+ * from the arcade's SetIcbmTarget logic (see above). */
 static void spawn_enemy(void)
 {
     uint16_t total = (uint16_t)(g_waveToSpawn + g_smartToSpawn);
@@ -601,7 +697,7 @@ static void spawn_enemy(void)
             } else {
                 kind = (uint8_t)((rand() % 2 == 0) ? 1 : 2);
             }
-            t = spawn_target((uint8_t)(rand() % 7));
+            t = entities_pick_target();
             tx = (t < 6) ? g_cityX[t] : 160;
             entities_spawn_enemy_at(i, kind, t, tx,
                                     (int16_t)(rand() % 320), -6);
@@ -619,7 +715,9 @@ static void spawn_enemy(void)
 }
 
 /* .bsc Split.Enemy (lines 1096-1142): three children at the parent's
- * current position, targeted at (target+1+count*2) % 7. */
+ * position.  The .bsc aimed each child at (target+1+count*2)%7; the
+ * arcade's SplitMirv runs each child through the full SetIcbmTarget
+ * selection instead, which is what the port now does. */
 static void split_enemy(uint8_t n)
 {
     uint8_t i;
@@ -629,8 +727,10 @@ static void split_enemy(uint8_t n)
 
     for (i = 0; i < MAX_ENEMIES; ++i) {
         if (g_enemies[i].alive == 0 && count < 3) {
-            uint8_t t = spawn_target(
-                (uint8_t)((g_enemies[n].target + 1 + count * 2) % 7));
+            /* The arcade's SplitMirv runs each child through the full
+             * SetIcbmTarget selection ($577a), so children can aim
+             * anywhere valid - not at the parent's (target+1+2k) city. */
+            uint8_t t = entities_pick_target();
             int16_t tx = (t < 6) ? g_cityX[t] : 160;
 
             entities_spawn_enemy_at(i, 0, t, tx,
@@ -851,6 +951,10 @@ static void destroy_city(uint8_t n)
         g_spareCities -= 1;
         g_statusDirty = 1;
         g_cityAlive[n] = 1;
+    } else {
+        /* Arcade cities_destroyed (wave-scoped): feeds the target
+         * selection's 3-cities-per-wave cap. */
+        g_citiesDestroyedWave += 1;
     }
     render_refresh_cities();
     check_cities();
@@ -1521,7 +1625,7 @@ static void flyer_drop_mirv(uint8_t n)
 
     for (i = 0; i < MAX_ENEMIES; ++i) {
         if (g_enemies[i].alive == 0) {
-            t = spawn_target((uint8_t)(rand() % 7));
+            t = entities_pick_target();
             tx = (t < 6) ? g_cityX[t] : 160;
             entities_spawn_enemy_at(i, 0, t, tx, f->x, f->y);
             sfx_enemy_fall((uint16_t)((GROUND_Y - f->y) * 1024u /

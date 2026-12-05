@@ -142,6 +142,9 @@ extern uint8_t   g_blitValid;      /* .bsc blit.valid                       */
 extern uint8_t   g_blitErr;        /* last blitter DERROR (debug builds)    */
 extern uint8_t   g_fireWas;
 extern uint8_t   g_cityStartNewGame;
+extern uint8_t   g_citiesDestroyedWave;  /* destroyed this wave (arcade
+                                          * cities_destroyed; feeds the
+                                          * 3-city target cap)          */
 extern uint16_t  g_waveToSpawn;
 extern uint16_t  g_smartToSpawn;
 extern uint16_t  g_waveSpawned;

@@ -183,6 +183,11 @@ The rules are the NeoBasic game's:
   or when total active ordnance (both sides plus explosions, flyers included)
   reaches 20. A refused press plays the `tweet tweet` chirp, exactly like the
   arcade's can't-fire sound.
+- Incoming missiles spread across the *untargeted alive cities* (arcade
+  `SetIcbmTarget`), and the launcher is only attacked once no untargeted city
+  remains — or once a wave has destroyed/targeted 3 cities (the arcade's
+  per-wave cap; from that point the rest of the wave aims at the launcher).
+  A destroyed city is never targeted again just because a roll hit it.
 - ABMs fly at a fixed 12 px per 4 cs simulation tick to the target position
   chosen when fired; their explosions destroy enemies inside the blast.
 - Ballistic missiles score 25; cruise and smart missiles score 125. Unused ABMs
@@ -400,6 +405,7 @@ directly). Results that must survive a screen transition are written under
 | `planeflow.c` | Flyer-aware wave-end gate through the real game flow. |
 | `planedrop.c` | Drop reliability with an idle player; logs to `storage/PDROP.LOG`. |
 | `smarttest.c` | Smart sprite head tracking, arcade dodge deviation, no trail. |
+| `targettest.c` | Arcade target selection: spread, solo city, base-only, 3-city cap, double-ups. |
 
 ## Verification
 

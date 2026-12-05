@@ -90,6 +90,15 @@ void entities_destroy_enemy(uint8_t n);
  * thresholds; used by Destroy.Enemy and End.Wave. */
 void entities_award_bonus_cities(void);
 
+/* Target selection, ported from the arcade's SetIcbmTarget ($5791-$580b)
+ * and adapted to one base: random among untargeted ALIVE cities; the
+ * base when no untargeted city is left or the wave's 3-city cap is
+ * reached (destroyed this wave + currently-targeted-live cities >= 3);
+ * doubles up on an already-targeted city when the base is targeted;
+ * final fallback picks a random alive target. */
+uint8_t entities_pick_target(void);
+uint8_t entities_pick_rnd_bit(uint8_t mask);
+
 /* Deterministic body of .bsc Spawn.Enemy (lines 1025-1094): fill slot i
  * from (kind, target, tx, x, y) with launch velocity from the wave speed
  * formula.  The rand-driven wrapper (spawn timing, target choice, spawn x)
