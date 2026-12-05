@@ -367,6 +367,26 @@ not `x=10`. When asserting pixels on a drawn line, probe mid-block pixels
 or endpoints, not step boundaries; BASIC and C get identical output
 because both go through the same firmware routine.
 
+### Testing a program's statics with `#include "main.c"`
+
+The flow harness pattern: a test main can drive the game's *static*
+functions (which are unreachable from outside) with
+`#define main game_main_unused` / `#include "main.c"` / `#undef main`,
+then define its own `main`. The game's real flow runs verbatim and the
+harness injects state at chosen points. Costs one unused function in
+the binary. (`c/flowtest.c` in the missile_command port does this.)
+
+### Frame counters and burst timing
+
+`neoFrameCount()` (group 5 fn 37) behaved inconsistently as a burst
+timer in the Windows emulator (a 10-unit reading for a run that later
+failed to reach 30 units after 100+ cycles). For measuring elapsed
+time, use the 100 Hz timer (`neoGetTimer32`) with a window long enough
+to resolve: an *empty* frame fits under the 1 cs resolution (every
+reading rounds to 0), but a loaded frame (~10 cs in the missile
+command port) resolves fine. Keep the frame counter on the unverified
+list for timing use.
+
 ### Crosshair sprite occludes console glyphs
 
 The crosshair sprite renders over the console cells near the aim point

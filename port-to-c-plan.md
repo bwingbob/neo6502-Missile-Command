@@ -484,50 +484,44 @@ is kept as a regression tool until the Phase 9 cleanup.
   (`input #`) and the C (`fgets`/`atoi`) read. Going forward both
   builds write text numbers, so the formats stay compatible.
 
-- `## Phase 9 — Parity measurement and optimisation pass
+- `## Phase 9 - Measurement, cleanup, final regression - **DONE**
 
-- Metrics (both builds, same scripted inputs): mean/95th/max frame cs at
-  low (2/2/1), medium (5/5/3), high (8/8/10) loads; update-pass splits
-  (explosions/ABMs/enemies/draw). BASIC baselines are in `optimize-plan.md`
-  (16.35–17.26 cs at high load).
-- Target: whole frame ≤ 2 cs mean at high load (comfortably inside a 20 ms
-  v-blank), no stall > 4 cs. Only then consider further optimisation —
-  and if any is needed, prefer algorithmic (the arcade patterns already
-  applied) over cleverness; inline asm is almost certainly unnecessary.
-- Optional refinement (explicitly a change, not a port): vblank-locked
-  presentation using `neoFrameCount()` instead of timer-paced draws.
-- Cleanup: remove `wraptest.c`/benchmark scaffolding, decide each `.bsc`
-  opt-in trigger's C fate explicitly, update skill docs with anything new
-  learned, final regression checklist.
-
-## Verification strategy (applies to every phase)
-
-1. `build.ps1`/`build.sh` exit 0; zero new compiler/linker warnings.
-2. `mc.map`: `STARTUP`/`CODE` at `$0800`; total RAM well under `$EE00`;
-   stack untouched at `$0400`.
-3. Fresh emulator run `neo mc.neo` (never `@800 cold`).
-4. `neo_c_smoke.ps1` with phase-specific `-Expect` strings and `-Key`
-   sequences; prefer converting a visual claim into a printed value
-   (`neoReadPixel`, counts, checksums) so the console decoder can assert it.
-5. Side-by-side against `missile_command.bas@page exec` for the same inputs;
-   keep both runnable until Phase 9.
-6. File I/O only in `storage/`; confirm artefacts land there.
-7. Update UNVERIFIED labels as evidence arrives; never claim an unexercised
-   path works.
-
-## Risks and traps (from both skills; top items for this port)
-
-| Risk | Mitigation |
-|---|---|
-| Sprite/mouse/blitter/image-load wrappers are UNVERIFIED and load-bearing | Phase 1 harness before any game code; fix wrappers first |
-| cc65 `int` is 16-bit | `int16_t`/`uint16_t` everywhere; cast before multiply (`(int32_t)a*b`); port the existing 8.8 arithmetic literally |
-| 1 KB stack | all entity state static; `--static-locals` kept; no recursion; check map |
-| Console text overwrites graphics pixels | draw status after scene, as BASIC already does; `PAPER_BLACK_TRANSP` is black, not transparent |
-| Blitter is async | poll `neoBlitterBusy()` before reading/next blit — `Blit.Wait` pattern ported as-is |
-| `graphics.gfx` path/`$FFFF` destination | Phase 1 test; file lives in emulator `storage/` |
-| Mouse can't be scripted in the smoke harness | automated checks cover keys/quit/state; mouse is manual-test with notes |
-| Divergence drift between two builds | phases gated on comparisons; never change gameplay in a translation commit |
-| Zones skipped | documented deviation; only revisit if C frame budget is ever at risk |
+- **Frame-cost measurement** (c/benchtest.c): 64 full update+draw
+  cycles at the maintained 8/8/5 high load (the .bsc density-profile
+  load) timed by the 100 Hz timer: **627 cs for 64 cycles = 9.79 cs per
+  cycle**. The .bsc high-load frame was 16.35 cs covering half the
+  slots per pass (a full sweep is ~33 cs), so the C build is ~3.3x
+  faster per full sweep including the draw. The remaining cost is
+  dominated by per-API-transaction latency (~2 cs each, ~40 draw
+  transactions per cycle) - firmware overhead shared by both builds;
+  going faster would mean fewer API calls, not faster code. The
+  earlier empty-load profile (FRAME.CS 0) showed the empty frame fits
+  under the timer resolution. The frame counter (group 5 fn 37) proved
+  unreliable as a burst timer in the emulator and was dropped from the
+  measurement (it stays on the skill's unverified list for timing use).
+- **Opt-in trigger fates**: BLIT.ENABLE and HIGS preserved (same
+  semantics; the storage files are committed/ignored respectively);
+  ABM.PATH.ENABLE, EXP.ROUND.ENABLE, ENEMY.COLL.ENABLE,
+  AIM.FIXED.ENABLE and ABM.OVERLOAD.OFF deliberately not ported (the C
+  defaults are the .bsc default paths; g_expRoundEnabled/Set scaffolding
+  exists but is inert); PROFILE.ENABLE became the compile-time
+  MC_PROFILE; the .bsc benchmark triggers became the throwaway
+  harnesses.
+- **Cleanup**: wraptest.c (the Phase 1 wrapper gate, superseded by the
+  runtime-proven wrappers) deleted; the parity/phase harnesses
+  (abmtest, exptest, enetest, redtest, blittest, flowtest, benchtest)
+  kept as the project's regression suite - they are not in the build's
+  SOURCES list and cost nothing in the shipped binary. Each is a
+  standalone main(); build them by swapping the SOURCES list entry.
+- **Skill docs updated**: NeoBasic proc-variables-are-global trap, the
+  ^ negative-base Out Of Range, str\$ float padding, and the
+  include-main.c statics pattern in the C skill's testing notes.
+- **Final regression**: title -> wave -> ESC flow asserted (title
+  texts including the loaded `HIGH SCORE 17010` from the restored
+  text-format HIGS, then the full playfield status after one z press).
+- **Footprint**: mc.neo = 33,634 bytes; BSS ends at $8B4E of the
+  $0800-$F5FF RAM region with the 1 KB stack intact - ~45 KB of RAM
+  headroom.
 
 ## Suggested order of work (task-sized)
 

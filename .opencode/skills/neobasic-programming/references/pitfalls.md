@@ -30,6 +30,18 @@ source; test on the emulator or flag the uncertainty.
   `val`, and `isval` guards.
 - `A`, `O`, `P`, `X`, `Y` are special for inline assembly and `SYS`.
 - There is no runtime `DEF FN`; `#define` is tokeniser-only substitution.
+- **Procedure variables are global unless declared with `local`.** A
+  helper's `count`, `i`, `n` or `found` clobbers the caller's variable of
+  the same name — and the caller may be the main loop. Every `.bsc` proc
+  that uses working variables declares them (`local i,count,...`);
+  ported or generated procs must do the same. (Found while porting the
+  game to C: the BASIC oracle's procs corrupted the frame loop until
+  locals were added.)
+- `^` (power) with a negative base raises Out Of Range on the emulator
+  (`pow()` in the maths coprocessor). Square with multiplication —
+  `dx*dx`, never `dx^2` — for possibly-negative values.
+- `str$(clockv/4)` pads whole floats as `23.000000`; convert with `\`
+  (`clockv\4`) or build numbers with `str$(n)` only on integers.
 
 ## Input, output, and state
 
