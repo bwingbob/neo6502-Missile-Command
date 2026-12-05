@@ -11,6 +11,9 @@ memory.dump
 # Runtime high-score file
 storage/HIGS
 
+# Distribution output
+dist/
+
 # C build and run artefacts (was c/.gitignore before the restructure)
 *.o
 *.nee

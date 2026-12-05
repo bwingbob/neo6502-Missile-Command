@@ -11,9 +11,14 @@
 #   $env:NEO_C_ROOT = 'C:\path\to\Neo6502-programs'; .\build.ps1
 #   $env:NEO_EXECZIP = 'C:\path\to\exec.zip'; .\build.ps1
 #   .\build.ps1 -NoPackage
+#   .\build.ps1 -Dist       # also assemble dist\msl-cmd(.zip)
+#
+# -Dist packages dist\msl-cmd\ with mc.neo, graphics.gfx and a short
+# README.txt, then zips it to dist\msl-cmd.zip.
 
 param(
-    [switch]$NoPackage
+    [switch]$NoPackage,
+    [switch]$Dist
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,6 +62,7 @@ if (-not $cl65) {
     }
     $wslCmd = "cd '$wslRoot' && ${envPrefix}./build.sh"
     if ($NoPackage) { $wslCmd += ' --no-package' }
+    if ($Dist) { $wslCmd += ' --dist' }
     wsl bash -lc $wslCmd
     exit $LASTEXITCODE
 }
@@ -107,3 +113,36 @@ try {
 finally { Pop-Location }
 
 Write-Host "Packaged $root\mc.neo"
+
+if (-not $Dist) { exit 0 }
+
+# Distribution: dist\msl-cmd\ with the executable and the sprite bank,
+# zipped to dist\msl-cmd.zip (same layout as build.sh's --dist).
+$distDir = Join-Path $root 'dist\msl-cmd'
+$gfx = Join-Path $root 'storage\graphics.gfx'
+if (-not (Test-Path (Join-Path $root 'mc.neo'))) { throw 'mc.neo missing; cannot assemble -Dist output' }
+if (-not (Test-Path $gfx)) { throw "sprite bank missing: $gfx" }
+Remove-Item -Force -Recurse (Join-Path $root 'dist') -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+Copy-Item (Join-Path $root 'mc.neo') $distDir
+Copy-Item $gfx $distDir
+@'
+Missile Command (Neo6502, C) - distribution
+===========================================
+
+mc.neo        the game (run it in the Neo6502 emulator)
+graphics.gfx  the sprite bank (17 sprites) the game loads at start
+
+The game loads graphics.gfx from the emulator's storage root.  Either
+point the emulator's storage at this folder:
+
+    neo path:<this-folder> <this-folder>/mc.neo
+
+or copy both files into your existing storage directory and run
+`neo mc.neo`.
+
+Controls: mouse to aim, click or Z to fire ABMs, ESC to quit
+(Ctrl+ESC leaves the emulator).
+'@ | Set-Content -Path (Join-Path $distDir 'README.txt') -Encoding Ascii
+Compress-Archive -Path $distDir -DestinationPath (Join-Path $root 'dist\msl-cmd.zip') -Force
+Write-Host "Packaged $(Join-Path $root 'dist\msl-cmd.zip')"

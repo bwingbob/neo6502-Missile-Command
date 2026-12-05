@@ -10,24 +10,35 @@
 #     scripts); vendored into .opencode/skills/neo6502-c-programming/vendor
 #   - Python 3 and exec.zip (set NEO_EXECZIP, or pass --no-package)
 #
-# Usage: ./build.sh [--no-package]
+# Usage: ./build.sh [--no-package] [--dist]
+#
+# --dist also assembles a distribution: dist/msl-cmd/ containing the
+# packaged mc.neo and the sprite bank graphics.gfx (plus a short
+# README.txt), zipped to dist/msl-cmd.zip.
 
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP="mc"
 PACKAGE=1
+DIST=0
 
 while (($#)); do
     case "$1" in
         --no-package) PACKAGE=0; shift ;;
+        --dist) DIST=1; shift ;;
         -h|--help)
-            sed -n '2,15p' "$0"
+            sed -n '2,16p' "$0"
             exit 0
             ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
+
+if ((DIST == 1 && PACKAGE == 0)); then
+    echo "ERROR: --dist requires packaging; drop --no-package." >&2
+    exit 2
+fi
 
 SOURCES=(
     src/main.c
@@ -158,3 +169,38 @@ fi
 
 ( cd "$ROOT" && python3 "$EXECZIP" "$APP.nee@800" run@800 -o"$APP.neo" )
 echo "Packaged $ROOT/$APP.neo"
+
+if ((DIST == 0)); then
+    exit 0
+fi
+
+# Distribution: dist/msl-cmd/ with the executable and the sprite bank
+# (the game loads graphics.gfx from the emulator's storage root, so the
+# zip unpacks to a folder that can serve as the storage path, e.g.
+#   neo path:dist/msl-cmd dist/msl-cmd/mc.neo
+# or the folder contents dropped into an existing storage directory).
+DISTDIR="$ROOT/dist/msl-cmd"
+rm -rf "$ROOT/dist"
+mkdir -p "$DISTDIR"
+cp "$ROOT/$APP.neo" "$DISTDIR/"
+cp "$ROOT/storage/graphics.gfx" "$DISTDIR/"
+cat > "$DISTDIR/README.txt" <<'EOF'
+Missile Command (Neo6502, C) - distribution
+===========================================
+
+mc.neo        the game (run it in the Neo6502 emulator)
+graphics.gfx  the sprite bank (17 sprites) the game loads at start
+
+The game loads graphics.gfx from the emulator's storage root.  Either
+point the emulator's storage at this folder:
+
+    neo path:<this-folder> <this-folder>/mc.neo
+
+or copy both files into your existing storage directory and run
+`neo mc.neo`.
+
+Controls: mouse to aim, click or Z to fire ABMs, ESC to quit
+(Ctrl+ESC leaves the emulator).
+EOF
+( cd "$ROOT/dist" && python3 -m zipfile -c msl-cmd.zip msl-cmd )
+echo "Packaged $ROOT/dist/msl-cmd.zip"

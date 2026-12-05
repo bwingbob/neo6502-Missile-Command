@@ -78,6 +78,14 @@ src/main.c src/game.c src/entities.c src/collide.c src/input.c
 src/render.c src/scenery.c src/ui.c src/sounds.c src/neo6502_api.c
 ```
 
+Add `--dist` (`-Dist` on Windows) to also assemble a distribution into
+`dist/`: the `msl-cmd/` subfolder receives the packaged `mc.neo`, the
+sprite bank `graphics.gfx`, and a README.txt (the game loads the bank
+from the emulator storage root, so the unzipped folder can serve as the
+storage path: `neo path:dist/msl-cmd dist/msl-cmd/mc.neo`).  The folder
+is zipped to `dist/msl-cmd.zip`.  `--dist` requires packaging (it
+cannot be combined with `--no-package`).  `dist/` is gitignored.
+
 and produces:
 
 - `mc.nee` — linked binary at `$0800`

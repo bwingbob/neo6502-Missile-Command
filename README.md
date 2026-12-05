@@ -49,6 +49,12 @@ differences from the original BASIC build.
 ./build.sh          # Linux/WSL   (.\build.ps1 on Windows)
 ```
 
+Add `--dist` (`-Dist` on Windows) to also assemble a distribution:
+`dist/msl-cmd/` containing the packaged `mc.neo`, the sprite bank
+`graphics.gfx`, and a short README.txt — zipped to `dist/msl-cmd.zip`
+(the zip contents can serve as an emulator storage directory, or be
+dropped into an existing one).
+
 then:
 
 ```sh
@@ -70,6 +76,9 @@ high score live). Full prerequisites, paths, and troubleshooting are in
   scripted emulator driver
 - `build.sh`, `build.ps1`, `build_harness.sh`, `neo6502.cfg` — build
   scripts and the cc65 linker config (project root)
+- `dist/msl-cmd` — the distributable build (`./build.sh --dist` /
+  `.\build.ps1 -Dist`): `mc.neo`, `graphics.gfx`, `README.txt`, zipped
+  to `dist/msl-cmd.zip` (gitignored output, regenerated on demand)
 - `docs/README.md` — the full build/dev/harness documentation
 - `gfx_src/` — sprite bank generator (`make_sprites.py` + `makeimg`)
   and the arcade capture (`atari000.avi`, untracked) the art was
