@@ -85,7 +85,27 @@ The trigger is the write to `$FF00`. If you write the group before the function
 or parameters, the firmware runs with stale values. Order: parameters, function,
 then group. The starter's `NEO_CALL` macro does this.
 
-### Confusing "accepted" with "finished"
+### Sound group: silent failures and appends (verified at runtime)
+
+Group 8 (sound) has version-dependent holes that fail *silently*:
+
+- **Fn 7 (queue with waveform type + volume) can be ignored** by an
+  emulator build: no queue entry, no DERROR, no crash. Verify with
+  `neoSoundStatus` (fn 6, returns the queued-note count) before
+  relying on it; `neoQueueSound` (fn 4) is the portable path.
+- **Built-in SFX presets are version-dependent.** This build accepts
+  presets 0x00..0x13 only; `EXPL_MEDIUM/SHORT` (0x14+) and the
+  `LASER_*` presets leave the queue empty. `EXPL_LONG` (0x13) is a
+  single note. Do not assume the header's full list exists.
+- **PlaySound/QueueSound append** to a channel's queue, they do not
+  clear it. To replace a channel's sound, `neoResetChannel` (fn 2)
+  first - otherwise a busy channel builds a multi-second backlog.
+- The engine **wraps slide frequency through 100..1200 Hz**, so a
+  sustained slide tone repeats: a descending tone becomes an
+  arcade-style siren for free.
+- Counts read via `neoSoundStatus` are **time-dependent** while notes
+  decay; for an assertion, reset the channel immediately before the
+  call whose state you read.
 
 Writing the group returns after the firmware latches the command; it does not
 mean an asynchronous transfer finished. The blitter is the main case: poll group

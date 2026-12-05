@@ -27,6 +27,7 @@
 #include "render.h"
 #include "scenery.h"
 #include "ui.h"
+#include "sounds.h"
 
 /* ------------------------------------------------------------------ */
 /* MC_PROFILE instrumentation (.bsc profile.* globals + Flush.Profile)  */
@@ -173,6 +174,7 @@ static void game_start_wave(void)
     g_waveMirvSplit = 0;
     g_nextSpawn = neoGetTimer32() + 50;
 
+    sfx_wave_start();               /* the wave-start jingle */
     ui_show_wave_intro();
     render_begin_playfield();
 }
@@ -187,6 +189,7 @@ static void game_start(void)
     g_gameOver = 0;
     g_fireWas = 0;
     g_cityStartNewGame = 1;
+    sounds_reset();
     game_start_wave();
 }
 
@@ -510,6 +513,7 @@ int main(void)
 #endif
 
     highscore_save();               /* .bsc lines 334-339 */
+    sfx_game_over();
     ui_show_game_over();            /* .bsc Show.Game.Over */
     return 0;
 }

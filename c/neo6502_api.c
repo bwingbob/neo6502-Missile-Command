@@ -399,6 +399,44 @@ uint8_t __fastcall__ neoSoundStatus(uint8_t channel)
     return NEO_GET8(0);
 }
 
+uint8_t __fastcall__ neoResetChannel(uint8_t channel)
+{
+    NEO_SET8(0, channel);
+    NEO_CALL(API_GROUP_SOUND, 2);
+    return NEO_GET8(0);
+}
+
+/* Group 8 function 4: channel, frequency, duration (cs), slide, source.
+ * Source 0 = the default square-wave generator. */
+void __fastcall__ neoQueueSound(uint8_t channel, uint16_t freq,
+                                uint16_t durationCS, int16_t slide)
+{
+    NEO_SET8(0, channel);
+    NEO_SET16(1, freq);
+    NEO_SET16(3, durationCS);
+    NEO_SET16(5, (uint16_t)slide);
+    NEO_SET8(7, 0);
+    NEO_CALL(API_GROUP_SOUND, 4);
+}
+
+/* Group 8 function 7: adds waveform type and volume.  The volume byte
+ * sits at parameter 8 ($FF0C) - outside the nominal block - matching
+ * the firmware's DCOMMAND[12] read.  CAVEAT (verified at runtime):
+ * this emulator build silently ignores fn 7 (no queue entry, no
+ * DERROR); neoQueueSound is the portable path. */
+void __fastcall__ neoQueueSoundEx(uint8_t channel, uint16_t freq,
+                                  uint16_t durationCS, int16_t slide,
+                                  uint8_t type, uint8_t volume)
+{
+    NEO_SET8(0, channel);
+    NEO_SET16(1, freq);
+    NEO_SET16(3, durationCS);
+    NEO_SET16(5, (uint16_t)slide);
+    NEO_SET8(7, type);
+    NEO_SET8(8, volume);
+    NEO_CALL(API_GROUP_SOUND, 7);
+}
+
 /* ------------------------------------------------------------------ */
 /* Blitter (group 12)                                                  */
 /* ------------------------------------------------------------------ */

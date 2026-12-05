@@ -301,6 +301,25 @@ void    __fastcall__ neoResetSound(void);
 void    __fastcall__ neoPlaySound(uint8_t channel, uint8_t effect);
 uint8_t __fastcall__ neoSoundStatus(uint8_t channel);
 
+/* Group 8 function 4: queue a tone (square wave, volume 100).  Slide is
+ * Hz per centisecond, signed; the engine wraps frequency through
+ * 100..1200 Hz. */
+void    __fastcall__ neoQueueSound(uint8_t channel, uint16_t freq,
+                                   uint16_t durationCS, int16_t slide);
+
+/* Group 8 function 2: reset (silence and empty) one channel. */
+uint8_t __fastcall__ neoResetChannel(uint8_t channel);
+
+/* Group 8 function 7: queue with waveform type (0 square, 1 noise) and
+ * volume 0..100.  NOTE: the volume byte is written to $FF0C, one byte
+ * past the nominal parameter block, matching the firmware source.
+ * CAVEAT (verified at runtime): this emulator build silently ignores
+ * function 7 - no queue entry, no DERROR.  Use neoQueueSound unless
+ * the target firmware is known to support it. */
+void    __fastcall__ neoQueueSoundEx(uint8_t channel, uint16_t freq,
+                                     uint16_t durationCS, int16_t slide,
+                                     uint8_t type, uint8_t volume);
+
 /* ------------------------------------------------------------------ */
 /* Blitter (group 12)                                                  */
 /* ------------------------------------------------------------------ */

@@ -20,7 +20,7 @@ $skill = Join-Path $root '.opencode\skills\neo6502-c-programming'
 
 $sources = @(
     'main.c', 'game.c', 'entities.c', 'collide.c', 'input.c',
-    'render.c', 'scenery.c', 'ui.c', 'neo6502_api.c'
+    'render.c', 'scenery.c', 'ui.c', 'sounds.c', 'neo6502_api.c'
 )
 
 function Find-NeoRoot {

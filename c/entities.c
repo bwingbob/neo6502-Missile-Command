@@ -20,6 +20,7 @@
 #include "entities.h"
 #include "render.h"
 #include "scenery.h"
+#include "sounds.h"
 #include "input.h"
 
 #include <stdio.h>
@@ -183,6 +184,7 @@ void entities_fire_abm(void)
                     }
                 }
                 found = 1;
+                sfx_abm_launch();   /* the launch whoosh */
             }
         }
     }
@@ -542,6 +544,8 @@ static void spawn_enemy(void)
             tx = (t < 6) ? g_cityX[t] : 160;
             entities_spawn_enemy_at(i, kind, t, tx,
                                     (int16_t)(rand() % 320), -6);
+            sfx_enemy_fall((uint16_t)((GROUND_Y + 6) * 1024u /
+                                      (uint16_t)g_enemies[i].vy));
             g_waveSpawned += 1;
             found = 1;
         }
@@ -570,6 +574,8 @@ static void split_enemy(uint8_t n)
 
             entities_spawn_enemy_at(i, 0, t, tx,
                                     g_enemies[n].x, g_enemies[n].y);
+            sfx_enemy_fall((uint16_t)((GROUND_Y - g_enemies[i].y) * 1024u /
+                                      (uint16_t)g_enemies[i].vy));
             g_waveSplitSpawned += 1;
             count += 1;
         }
@@ -611,6 +617,7 @@ void entities_create_explosion(int16_t x, int16_t y)
     }
     slot = (uint8_t)g_expNew;
     g_explosions[slot].alive = 1;
+    sfx_detonation();               /* every explosion booms once */
     g_explosions[slot].hadTarget = 0;
     g_explosions[slot].tx = x;
     g_explosions[slot].ty = y;
@@ -832,6 +839,7 @@ static void impact_enemy(uint8_t n)
     int16_t t = g_enemies[n].target;
 
     dbg_note('I', n);
+    sfx_impact();                   /* the long city/base boom */
     g_enemies[n].alive = 0;
     enemy_count_dec();
     clear_enemy_trail(n);

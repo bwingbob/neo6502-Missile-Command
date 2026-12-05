@@ -36,6 +36,7 @@ SOURCES=(
     render.c
     scenery.c
     ui.c
+    sounds.c
     neo6502_api.c
 )
 

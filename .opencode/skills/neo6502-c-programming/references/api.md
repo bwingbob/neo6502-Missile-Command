@@ -152,7 +152,7 @@ listing has no parameter slot, and `SPRUpdate` never reads it; the listing's
 | 4 | queue sound | P0 channel, P1/P2 frequency, P3/P4 duration, P5/P6 slide, P7 source |
 | 5 | play effect | P0 channel, P1 effect |
 | 6 | channel status | P0 channel; P0 = queued note count |
-| 7 | queue extended | as 4 plus P7 type, P8 volume. `P8` is `$FF0C`, one byte past the nominal parameter block; the firmware reads `DCOMMAND[12]` directly. The starter does not wrap this call. |
+| 7 | queue extended | as 4 plus P7 type, P8 volume. `P8` is `$FF0C`, one byte past the nominal parameter block; the firmware reads `DCOMMAND[12]` directly. **Verified non-functional on the tested emulator build**: silently ignored (no queue entry, no DERROR). Prefer fn 4. The starter's `neoQueueSoundEx` wraps it with this caveat. |
 | 8 | channel count | P0 = number of channels |
 
 ### Group 11 — Mouse

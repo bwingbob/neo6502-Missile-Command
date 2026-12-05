@@ -523,6 +523,42 @@ is kept as a regression tool until the Phase 9 cleanup.
   $0800-$F5FF RAM region with the 1 KB stack intact - ~45 KB of RAM
   headroom.
 
+## Phase 10 - Sound (Atari-style enhancement) - **DONE**
+
+Deliberate enhancement beyond .bsc parity (the .bsc game is silent).
+
+- **New module c/sounds.c** (+ header, wired into build SOURCES):
+  - ch0 enemy-missile fall whistle: queued falling square tone
+    (1100 Hz, slide -11 Hz per cs) that wraps through the
+    engine 100..1200 Hz window, repeating like the arcade siren;
+    duration approximates remaining flight time ((GROUND_Y+6)*1024/vy
+    cs, vy>0 in 8.8), channel reset first so the newest fall wins.
+  - ch1 ABM launch: rising tone 150->~870 Hz over 12 cs.
+  - ch2/3 detonations: alternating 110 Hz square rumbles (12 cs) so
+    two overlapping booms do not cut each other off.
+  - ch3 impacts: built-in EXPL_LONG preset; wave-start rising jingle
+    and game-over falling jingle (three queued notes each).
+  - game_start() resets all channels; wave_start/game_over jingles
+    wired at the .bsc flow points; create_explosion/impact_enemy/
+    fire/spawn/split wired in entities.c.
+- **Verified by c/soundtest.c** (smoke-asserted J=3 L=1 F=1 X=1,3
+  I=1 R=0 DONE): every call path leaves the expected queue state.
+- **Firmware sound facts learned (verified at runtime, now in the C
+  skill pitfalls)**:
+  - Group 8 fn 7 (queue with waveform type + volume) is *silently
+    ignored* by this emulator build: no queue entry, no DERROR. Use
+    fn 4 (plain queue) unless the firmware is known to support it.
+  - Built-in SFX presets >= 0x14 (EXPL_MEDIUM/SHORT, LASER_*) are
+    rejected by this build: PlaySound leaves the queue empty. Only
+    presets 0x00..0x13 work; EXPL_LONG (0x13) is a single note.
+  - PlaySound/QueueSound *append* to a channel queue; they do not
+    clear it. neoResetChannel (fn 2) clears one channel; use it
+    before replacing a channel's sound.
+  - neoSoundStatus (fn 6) returns the queued-note count (a
+    time-dependent value while notes decay).
+  - The engine wraps slide frequency through 100..1200 Hz, so a
+    sustained slide tone repeats - ideal for the fall siren.
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

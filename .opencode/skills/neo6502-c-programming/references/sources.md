@@ -151,7 +151,9 @@ exercised at runtime here:
 - ellipse drawing
 - sprite reset (set/hide/position/collision were verified)
 - mouse move and show/hide (state and present were verified)
-- sound calls (all)
+- sound: reset all, play preset, queue, channel reset, status
+  (queue-count reads verified; fn 7 and presets >= 0x14 verified
+  *non-functional* on the tested emulator build - see pitfalls)
 - blit image (function 4; simple and complex copies were verified)
 - graphics function 37 frame count
 - controller count and per-index read (functions 2 and 3)
