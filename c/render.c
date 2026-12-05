@@ -390,28 +390,36 @@ extern void render_explosion_band(int16_t x, int16_t y, int16_t a,
                                   int16_t b);
 
 /* One horizontal span of the arcade's octagon outline at the given
- * radius row.  Matches DrawOctagon: starting from (radius, 0),
- * ydelta = xdelta+1 and xdelta = radius - ydelta*3/8 each step; the
- * deltas are transposed after each row, so the outline is generated in
- * the first two octants and mirrored to all eight (DrawFourPix). */
+ * radius row.  Matches DrawOctagon ($5e9f-$5ec6): starting from
+ * (radius, 0), each iteration draws the 4 points at (±xdelta, ±ydelta)
+ * plus the 4 transposed points, then advances ydelta by 1 and derives
+ * xdelta = radius - ydelta*3/8 (the arcade's shallow-slope octagon;
+ * the deltas meet around 8*radius/11). */
+static void expl_pix(int16_t x, int16_t y)
+{
+    if (x >= 0 && x <= 319 && y >= 0 && y <= 239) {
+        neoDrawPixel(x, y);         /* the arcade clips per pixel */
+    }
+}
+
 static void expl_octagon(int16_t x, int16_t y, int16_t radius)
 {
     int16_t dx = radius;
     int16_t dy = 0;
 
     for (;;) {
-        /* first quadrant pair + the mirrored three (DrawFourPix) */
-        neoDrawPixel((int16_t)(x + dx), (int16_t)(y + dy));
-        neoDrawPixel((int16_t)(x - dx), (int16_t)(y + dy));
-        neoDrawPixel((int16_t)(x + dx), (int16_t)(y - dy));
-        neoDrawPixel((int16_t)(x - dx), (int16_t)(y - dy));
-        /* transposed axes (the second DrawFourPix) */
-        neoDrawPixel((int16_t)(x + dy), (int16_t)(y + dx));
-        neoDrawPixel((int16_t)(x - dy), (int16_t)(y + dx));
-        neoDrawPixel((int16_t)(x + dy), (int16_t)(y - dx));
-        neoDrawPixel((int16_t)(x - dy), (int16_t)(y - dx));
-        /* step: ydelta = xdelta + 1; xdelta = radius - ydelta*3/8 */
-        dy = (int16_t)(dx + 1);
+        /* DrawFourPix(X,Y) and the transposed DrawFourPix(Y,X):
+         * 8 mirrored points per iteration. */
+        expl_pix((int16_t)(x + dx), (int16_t)(y + dy));
+        expl_pix((int16_t)(x - dx), (int16_t)(y + dy));
+        expl_pix((int16_t)(x + dx), (int16_t)(y - dy));
+        expl_pix((int16_t)(x - dx), (int16_t)(y - dy));
+        expl_pix((int16_t)(x + dy), (int16_t)(y + dx));
+        expl_pix((int16_t)(x - dy), (int16_t)(y + dx));
+        expl_pix((int16_t)(x + dy), (int16_t)(y - dx));
+        expl_pix((int16_t)(x - dy), (int16_t)(y - dx));
+        /* step ($5eb5-$5ec6): ydelta += 1; xdelta = radius - ydelta*3/8 */
+        dy = (int16_t)(dy + 1);
         dx = (int16_t)(radius - dy * 3 / 8);
         if (dx < dy) {
             break;              /* the deltas have met */
@@ -421,14 +429,19 @@ static void expl_octagon(int16_t x, int16_t y, int16_t radius)
 
 /* Draw the ring band from radius a to radius b: paint when expanding
  * (b > a), erase when shrinking.  Mirrors DrawExplosion's two loops.
- * Shared with entities.c's shrink path. */
+ * Concentric outlines fill the octagon solid (as in the arcade, where
+ * every intermediate ring stays painted); the colour is the .bsc-era
+ * blast ink 14 - the arcade cycles its blast colour between two
+ * palette indices per frame, which the firmware palette here cannot
+ * reproduce statically (documented deviation).  Shared with
+ * entities.c's shrink path. */
 void render_explosion_band(int16_t x, int16_t y, int16_t a, int16_t b)
 {
     if (a == b) {
         return;
     }
     if (b > a) {
-        neoGfxColour(2);
+        neoGfxColour(14);
         neoGfxSolid(0);
         while (a < b) {
             a += 1;

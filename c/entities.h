@@ -112,6 +112,7 @@ void entities_spawn_enemy_at(uint8_t i, uint8_t kind, uint8_t target,
 /* .bsc Clear.Explosion.Area (lines 1920-1953): erase an explosion's painted
  * area and restore scenery.  Real since 5b. */
 void entities_clear_explosion_area(uint8_t n);
+void entities_clear_explosion_frame(uint8_t n);
 
 /* Flying jet and saucer (Phase 11 enhancement, not in the .bsc).  See
  * game.h for the state.  All three are driven from main.c's update

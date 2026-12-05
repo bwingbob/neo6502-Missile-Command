@@ -330,15 +330,17 @@ its kind-0/1 sections remain valid parity references.
 
 ### Explosions (behaviour change)
 
-The arcade draws each blast as a one-pixel octagonal ring outline that
-expands to radius 13 native px and collapses, walking its 28-entry radius
-table one step per explosion update (a set of 4 of the 20 slots updates
-per frame, so one step every 5 frames → a blast lasts ~2.33 s). Rings
-paint while expanding and erase while shrinking; the collision band is
-the current radius (the port keeps a small margin: hit = r+5). The .bsc
-drew solid pink boxes growing to 56 px and expiring after 36 updates —
-superseded. Collisions still test centre distances against the band, so
-kills and the smart-bomb evade behave as before, at the arcade's size.
+The arcade draws each blast as a filled octagon built from one-pixel ring
+outlines that expand to radius 13 native px and collapse, walking its
+28-entry radius table one step per explosion update (a set of 4 of the 20
+slots updates per frame, so one step every 5 frames → a blast lasts
+~2.33 s). Rings paint while expanding and erase while shrinking; the
+collision band is the current radius (the port keeps a small margin:
+hit = r+5). The .bsc drew solid pink boxes growing to 56 px and expiring
+after 36 updates — superseded. Collisions still test centre distances
+against the band, so kills and the smart-bomb evade behave as before, at
+the arcade's size. (The arcade palette-cycles the blast colour each
+frame; the port uses the static blast ink.)
 
 ### Game-over replay (new)
 
@@ -460,6 +462,7 @@ directly). Results that must survive a screen transition are written under
 | `planedrop.c` | Drop reliability with an idle player; logs to `storage/PDROP.LOG`. |
 | `smarttest.c` | Smart sprite head tracking, arcade dodge deviation, no trail. |
 | `targettest.c` | Arcade target selection and the speed table/full-speed rule: spread, solo city, base-only, 3-city cap, double-ups, per-wave velocities. |
+| `expltest.c` | Explosion octagon shape, hollow ring geometry, shrink erase, blast ink. |
 
 ## Verification
 

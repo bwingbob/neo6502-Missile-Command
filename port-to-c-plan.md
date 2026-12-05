@@ -1016,7 +1016,15 @@ Findings from the rev 3 disassembly and the port changes:
   the cycling colour, shrinking rings erased in colour 0), with the
   arcade's shallow-slope step (ydelta = xdelta+1; xdelta = radius -
   ydelta*3/8) - the deltas meet around 18/18.  The .bsc drew solid
-  pink boxes (two rects, ink 14).
+  pink boxes (two rects, ink 14).  Playtest correction: the first
+  octagon port recomputed ydelta from xdelta each step, which
+  collapsed the ring to the four cardinal points (an expanding X) -
+  the ROM increments ydelta by 1 per iteration and derives xdelta
+  ($5eb5-$5ec6).  Concentric outlines fill the blast solid (every
+  intermediate ring stays painted, as in the arcade); the colour is
+  the .bsc-era blast ink 14 - the arcade palette-cycles its blast
+  colour between two indices per frame, which the firmware palette
+  cannot reproduce statically (documented deviation).
 - **Collision band**: CheckCollision uses the CURRENT radius ($54d6),
   not radius+7.  The port's hit/dodge thresholds now carry the
   geometry: hit = r+5 (a 6-px-thick band keeps the .bsc-era near-miss
@@ -1045,7 +1053,12 @@ Findings from the rev 3 disassembly and the port changes:
   score is now 200 (the smaller blast no longer catches the
   just-dropped MIRV - documented in the harness).  Bench 19.46
   cs/cycle (the octagon rings draw fewer API calls than the solid
-  boxes).
+  boxes).  Playtest follow-up: the first octagon port drew an
+  expanding X (ydelta recomputed from xdelta each step - the ROM
+  increments ydelta by 1); fixed and verified pixel-by-pixel by
+  c/expltest.c (P1-P6: cardinal and corner ring points painted, ring
+  hollow, centre hollow, shrink erases through the real clear path,
+  colour = blast ink 14); the filled octagon confirmed on screen.
 
 
 

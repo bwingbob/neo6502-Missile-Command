@@ -1433,7 +1433,10 @@ static void park_explosion(uint8_t i)
 
 /* .bsc Clear.Explosion.Frame (lines 1954-1974): erase the previously
  * drawn ring box; when nothing was drawn, resync exp.drawn instead. */
-static void clear_explosion_frame(uint8_t n)
+/* Shrink the drawn ring band to the current sequence radius: erase the
+ * painted rings, then restore the lower scenery.  Used by the update
+ * pass; exposed for the shape probe. */
+void entities_clear_explosion_frame(uint8_t n)
 {
     int16_t x = g_explosions[n].x;
     int16_t y = g_explosions[n].y;
@@ -1473,15 +1476,18 @@ static void clear_explosion_frame(uint8_t n)
     if (y1 < 20) {
         g_statusDirty = 1;
     }
-    if (y2 >= 190) {
-        scenery_restore_band(x1, y1, x2, y2);
-    }
-    entities_request_redraw();
+    /* Erase the ring band FIRST, then restore the scenery over the
+     * lower part: the restore rep repaints the ground band and cities
+     * that the blast rings overlapped. */
     {
         extern void render_explosion_band(int16_t x, int16_t y,
                                           int16_t a, int16_t b);
         render_explosion_band(x, y, a, b);
     }
+    if (y2 >= 190) {
+        scenery_restore_band(x1, y1, x2, y2);
+    }
+    entities_request_redraw();
 }
 
 /* .bsc Clear.Explosion.Area (lines 1920-1952): erase the blast box, then
@@ -1852,7 +1858,7 @@ void entities_update_explosions(void)
 
                 if (drawn != now) {
                     if (now < drawn) {
-                        clear_explosion_frame(i);
+                        entities_clear_explosion_frame(i);
                     } else {
                         render_draw_explosion(i);
                     }
