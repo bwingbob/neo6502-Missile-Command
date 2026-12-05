@@ -1093,6 +1093,48 @@ entities_create_explosion 25 times at distinct positions.
 
 
 
+## Phase 24 - Collision cadence fix (playtest follow-up) - **DONE**
+
+The user reported that after the arcade explosion change, the game
+"misses/ignores" shots: ABMs detonate and incoming missiles survive.
+Root cause found and fixed:
+
+- The arcade checks explosion-vs-missile collisions ONLY for the set
+  of 4 explosions updated that frame - a 5-frame cadence per blast.
+  The disassembly documents the consequence itself ("it's possible
+  for a missile to sneak through an explosion if it's moving
+  quickly"); the arcade tolerates it because its missiles move
+  ~1 px/frame, so a 5-frame window (<= 5 px of travel) cannot skip
+  the 14-px kill band.
+- Our missiles move up to 10 px per frame batch (2.5 px/tick x 4
+  batched ticks at later waves), so a 5-frame window is up to 50 px -
+  more than double the 21-px kill band (radius 16 + 5).  Incoming
+  missiles regularly tunneled through blasts between checks: the ABM
+  detonated, the missile walked through the band unharmed, and the
+  shot looked ignored.  The .bsc-era build masked this with its huge
+  63-px kill band (radius 56 + 7).
+- Fix: the collision pass now runs for EVERY alive explosion EVERY
+  frame, decoupled from the 5-frame radius/draw cadence (which keeps
+  the arcade scheduling for the visual growth).  The collision pass
+  is pure C (distance checks, no API calls), so the arcade's
+  performance reason for the cadence does not apply in the port.
+  Documented deviation: this deliberately fixes the arcade's own
+  tunneling bug, which our faster missiles expose.
+- Also checked while investigating: the fire path itself (poll, edge,
+  queue, budget, slots, ammo) is unchanged and every refusal plays
+  the tweet; the fire budget (16/20) counts live blasts as the arcade
+  does, and refused presses under blast activity are
+  arcade-authentic (SFX_CANT_FIRE) - with the long arcade blast
+  lifetime they are more frequent, and the tweet can be masked by the
+  constant detonation booms on channels 2/3.
+- Verified: exptest kill rows tighten (K 1:0 1:1 1:3 1:4 1:6 - kills
+  land on the first frames the band covers instead of straggling to
+  frames 2-4; deaths at the blast's expiry frame 13-14 as before);
+  enetest/flowtest (Y/N)/smarttest unchanged; full build and in-game
+  regression pass.
+
+
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

@@ -207,6 +207,11 @@ the arcade ROM):
   octagonal rings: 28 radius steps (0→13→0 native, playfield-scaled to 16),
   one step every 5 frames (each of the 20 slots updates one set of 4 per
   frame), so a blast lives ~2.33 s and kills inside its current radius band.
+  One deliberate deviation: the arcade only collision-tests the set of 4
+  blasts updated each frame (its own documented "missiles can sneak
+  through" quirk, harmless at its 1 px/frame missile speed); the port tests
+  every alive blast every frame, because our faster missiles would tunnel
+  through the band between 5-frame checks.
 - Ballistic missiles score 25; cruise and smart missiles score 125. Unused ABMs
   score 5 and surviving cities score 100 at wave end, all multiplied by the
   wave multiplier.

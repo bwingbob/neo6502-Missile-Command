@@ -1791,6 +1791,7 @@ void entities_update_flyers(void)
 void entities_update_explosions(void)
 {
     uint8_t k;
+    uint8_t i;
 
     /* The round-robin branch was opt-in Stage 3 and is not ported; the
      * .bsc default is this five-parity schedule.  Radius growth follows
@@ -1863,8 +1864,26 @@ void entities_update_explosions(void)
                         render_draw_explosion(i);
                     }
                 }
-                explosion_hit_enemies(i);
             }
+        }
+    }
+
+    /* Collision pass.  The arcade checks collisions only for the set of
+     * 4 explosions updated that frame - a performance hack it could
+     * afford because its missiles move ~1 px per frame, so a 5-frame
+     * window (<= 5 px of travel) cannot skip the 14-px kill band.  The
+     * disassembly even documents the consequence: "it's possible for a
+     * missile to sneak through an explosion if it's moving quickly."
+     * Our missiles move up to 10 px per frame batch (2.5 px/tick x 4
+     * batched ticks), so a 5-frame window is up to 50 px - more than
+     * double the 21-px kill band - and missiles tunneled through blasts
+     * between checks (the user's "shots ignored").  The port therefore
+     * checks every alive explosion EVERY frame: the collision pass is
+     * pure C (no API calls), so the arcade's performance reason does
+     * not apply here. */
+    for (i = 0; i < EXP_SLOTS; ++i) {
+        if (g_explosions[i].alive) {
+            explosion_hit_enemies(i);
         }
     }
 
