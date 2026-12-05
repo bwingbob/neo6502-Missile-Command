@@ -161,27 +161,38 @@ def build_16(path):
         pts += rect_pts(7, 7, 8, 8, WHITE)
         draw_16(d, 10 + i, pts)
 
-    # $8E - jet bomber (drawn facing right; flipped in flight for
-    # right-to-left).  First pass from the arcade original's look: a
-    # small white aircraft with swept wings and a cyan cockpit.
-    p = rect_pts(2, 4, 3, 8, WHITE)             # tail fin
-    p += rect_pts(1, 8, 14, 9, WHITE)           # fuselage + nose
-    p += rect_pts(13, 7, 15, 8, WHITE)          # nose top
-    p += [(10, 7, CYAN)]                        # cockpit
-    p += line_pts(6, 10, 9, 12, LGREY)          # main wing sweep
-    p += rect_pts(7, 11, 10, 12, LGREY)         # wing
-    p += rect_pts(3, 10, 5, 10, LGREY)          # tailplane
+    # $8E - jet bomber, measured from the arcade capture (f120, flying
+    # right): magenta side-on plane - 16 px fuselage, rear tail fin and
+    # tailplane, centre canopy, main wing swept down-and-back.  Flipped
+    # in flight for right-to-left passes.
+    p = rect_pts(4, 2, 5, 3, MAGENTA)           # tail fin top
+    p += rect_pts(6, 4, 9, 5, MAGENTA)          # fin
+    p += rect_pts(0, 6, 1, 7, MAGENTA)          # tailplane
+    p += rect_pts(8, 6, 11, 7, MAGENTA)         # canopy
+    p += rect_pts(0, 7, 15, 8, MAGENTA)         # fuselage
+    p += rect_pts(8, 9, 11, 10, MAGENTA)        # wing root
+    p += rect_pts(6, 11, 9, 12, MAGENTA)        # wing sweep
+    p += rect_pts(4, 13, 7, 14, MAGENTA)
+    p += rect_pts(2, 15, 3, 15, MAGENTA)
     draw_16(d, 14, p)
 
-    # $8F - flying saucer: solid white dome on a grey hull with
-    # yellow lights.
-    p = [(x, y, WHITE) for (x, y, _) in ring_pts(8, 9, 4, WHITE)
-         if y <= 9]                             # dome outline
-    p += rect_pts(5, 6, 10, 8, WHITE)           # dome fill
-    p += rect_pts(3, 9, 12, 11, LGREY)          # hull
-    p += rect_pts(2, 10, 13, 10, LGREY)         # hull rim
-    p += rect_pts(4, 11, 11, 11, CYAN)          # hull band
-    p += [(4, 10, YELLOW), (8, 10, YELLOW), (12, 10, YELLOW)]
+    # $8F - flying saucer/satellite, measured from the arcade capture
+    # (f1020, drifting left at constant altitude): magenta spoked
+    # starburst - solid stepped core with outer diagonal spokes.
+    # Symmetric, so no flip in flight.
+    p = rect_pts(0, 0, 1, 1, MAGENTA)           # outer spokes
+    p += rect_pts(14, 0, 15, 1, MAGENTA)
+    p += rect_pts(2, 2, 3, 3, MAGENTA)          # inner spokes
+    p += rect_pts(6, 2, 9, 3, MAGENTA)
+    p += rect_pts(12, 2, 13, 3, MAGENTA)
+    p += rect_pts(4, 4, 11, 5, MAGENTA)         # upper shoulders
+    p += rect_pts(2, 6, 13, 9, MAGENTA)         # core
+    p += rect_pts(4, 10, 11, 11, MAGENTA)
+    p += rect_pts(2, 12, 3, 13, MAGENTA)
+    p += rect_pts(6, 12, 9, 13, MAGENTA)
+    p += rect_pts(12, 12, 13, 13, MAGENTA)
+    p += rect_pts(0, 14, 1, 15, MAGENTA)
+    p += rect_pts(14, 14, 15, 15, MAGENTA)
     draw_16(d, 15, p)
 
     # $90 - smart missile head: the arcade's downward half-diamond in

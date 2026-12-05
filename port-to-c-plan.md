@@ -641,14 +641,24 @@ and each drops one MIRV at a random point if not shot down first.
   load now uses atol.  (The .bsc's val() on a text number is fine;
   this was a C-port-only bug.)
 - **Art provenance**: the user provided a 69 s arcade capture
-  (gfx_src/atari000.avi); a full-frame scan (gfx_src/scan.py, compact
-  horizontally-moving sky blobs) found NO jet or saucer in it - the
-  waves played are too early (trails, explosions, smart-bomb markers
-  and the bonus-city tally only).  The $8E/$8F art is a first pass
-  from the arcade look (white jet with swept wings + cyan cockpit,
-  white-dome saucer with grey hull and yellow lights); swap in real
-  captures later by editing make_sprites.py and re-running it plus
-  makeimg.
+  (gfx_src/atari000.avi).  Second pass on the flyer art with exact
+  frame references from the user (jet from 0 s L->R, saucer from
+  15 s R->L): both are MAGENTA in the arcade (the first white/grey
+  designs were from memory).  Pixel shapes measured with a magenta
+  mask + connected-component dump:
+  - Jet (f120, flying right): 16 px fuselage bar, rear tail fin +
+    tailplane, centre canopy, main wing swept down-and-back.  Redrawn
+    as $8E; the existing sprite flip handles leftward passes.
+  - Saucer (f1020, drifting left at y~97, 0.5 px/frame): a spoked
+    starburst (solid stepped 12x4 core with inner and outer diagonal
+    spokes), NOT the classic dome saucer.  Redrawn as $8F; symmetric
+    so no flip needed.
+  The smart missile's half-diamond (f1744) was measured the same way.
+  A full-frame blob scan of this capture found no OTHER flyers - the
+  waves played are early (trails, explosions, smart-bomb markers and
+  the bonus-city tally only).  Art is swappable by editing
+  make_sprites.py and re-running it plus makeimg (first 14 sprites of
+  the bank remain byte-identical throughout).
 - **Flyer speed note**: FLYER_SPEED is 8.8 px per update cycle (per
   frame, not per sim tick) - 1.5 px/frame is about 37 px/s at the
   usual ~25 fps, ~8.5 s to cross.  Under heavy load frames slow, so
