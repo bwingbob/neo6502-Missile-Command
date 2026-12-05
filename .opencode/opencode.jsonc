@@ -1,8 +1,11 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "default_agent": "neobasic",
+  // The C agent is the project default; see .opencode/agents/c.md.
+  "default_agent": "c",
   "permissions": [
-    { "action": "skill", "resource": "neobasic-programming", "effect": "allow" },
-    { "action": "skill", "resource": "neo6502-c-programming", "effect": "allow" },
-  ],
+    // The retired NeoBasic implementation stays hidden from the model;
+    // re-enable it by changing this to "allow" if ever needed.
+    { "action": "skill", "resource": "neobasic-programming", "effect": "deny" },
+    { "action": "skill", "resource": "neo6502-c-programming", "effect": "allow" }
+  ]
 }
