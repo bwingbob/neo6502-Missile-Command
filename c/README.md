@@ -216,6 +216,8 @@ layer (`sounds.c`):
 - enemy-fall siren on channel 0 (a queued falling tone that repeats through the
   engine's 100–1200 Hz window),
 - rising ABM launch on channel 1,
+- a `tweet tweet` double chirp on channel 1 when a fire press cannot launch —
+  all 8 ABMs are in flight, or the base is out of ammo,
 - alternating detonation rumbles on channels 2/3, so overlapping explosions do
   not cut each other off,
 - impact hits, plus short wave-start and game-over jingles.

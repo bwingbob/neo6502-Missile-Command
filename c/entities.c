@@ -149,8 +149,7 @@ void entities_fire_abm(void)
 
     if (g_ammoBase > 0 && allowed) {
         for (i = 0; i < ABM_SLOTS; ++i) {
-            if (found == 0 && g_abms[i].alive == 0) {
-                g_abms[i].alive = 1;
+            if (found == 0 && g_abms[i].alive == 0) {                g_abms[i].alive = 1;
                 g_abmActive += 1;
                 g_abms[i].x = 160;
                 g_abms[i].y = 196;
@@ -187,6 +186,11 @@ void entities_fire_abm(void)
                 sfx_abm_launch();   /* the launch whoosh */
             }
         }
+        if (found == 0) {
+            sfx_fire_fail();        /* every ABM slot busy: tweet tweet */
+        }
+    } else {
+        sfx_fire_fail();            /* out of ammo (or overload-guarded) */
     }
 }
 

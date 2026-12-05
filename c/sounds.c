@@ -6,7 +6,9 @@
  * Channel plan (4 firmware channels, 32-note queues each):
  *   0  enemy missile fall whistle (queued falling tone; the engine's
  *      100..1200 Hz slide wrap repeats it, like the arcade siren)
- *   1  ABM launch (queued rising tone)
+ *   1  ABM launch (queued rising tone) and fire-failure tweets
+ *      ("tweet tweet" when the press cannot launch: all 8 ABMs in
+ *      flight, or out of ammo)
  *   2  detonation explosions (queued noise burst)
  *   3  impacts (built-in long explosion) and UI jingles
  *
@@ -59,6 +61,19 @@ void sfx_enemy_fall(uint16_t durationCS)
 void sfx_abm_launch(void)
 {
     neoQueueSound(1, 150, 12, 60);
+}
+
+/* Fire failure (all 8 ABM slots busy, or out of ammo): two short high
+ * chirps - "tweet tweet".  Channel 1 carries launch sounds only, so
+ * the tweets are appended without a channel reset (resetting would cut
+ * a launch whoosh that is still decaying).  Each tweet falls
+ * 1100 -> ~860 Hz in 5 cs; the second restarts at 1100, which makes it
+ * a distinct chirp.  The 1100 Hz start sits just inside the engine's
+ * 100..1200 Hz window (top frequency is firmware-fixed). */
+void sfx_fire_fail(void)
+{
+    neoQueueSound(1, 1100, 5, -60);
+    neoQueueSound(1, 1100, 5, -60);
 }
 
 /* Detonation: a low square rumble, alternating channels 2/3 so two

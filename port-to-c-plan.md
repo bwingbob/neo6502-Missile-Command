@@ -543,6 +543,16 @@ Deliberate enhancement beyond .bsc parity (the .bsc game is silent).
     fire/spawn/split wired in entities.c.
 - **Verified by c/soundtest.c** (smoke-asserted J=3 L=1 F=1 X=1,3
   I=1 R=0 DONE): every call path leaves the expected queue state.
+- **Fire-failure tweet (playtest follow-up)**: a fire press that
+  cannot launch now plays a "tweet tweet" double chirp on channel 1
+  (sfx_fire_fail) - both the no-free-slot case (all 8 ABMs in flight)
+  and the out-of-ammo case, queued through the real
+  entities_fire_abm failure paths.  Two 5 cs notes falling
+  1100 -> ~860 Hz; the second restarts at 1100 so it reads as a
+  distinct chirp.  Channel 1 carries launch sounds only, so the tweets
+  append without a channel reset (a reset would cut a decaying launch
+  whoosh).  soundtest rows T=2 (no ammo) and Q=2 (slots full) assert
+  two queued notes on each failure path.
 - **Firmware sound facts learned (verified at runtime, now in the C
   skill pitfalls)**:
   - Group 8 fn 7 (queue with waveform type + volume) is *silently

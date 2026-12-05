@@ -17,6 +17,8 @@
  *   I=1     impact: the built-in EXPL_LONG is a single-note effect
  *           (verified on a reset channel)
  *   R=0     all channels silent after sounds_reset()
+ *   T=2     fire fails with no ammo: two tweet notes queued on ch 1
+ *   Q=2     fire fails with all 8 ABM slots busy: two tweet notes
  *   DONE
  */
 
@@ -31,6 +33,8 @@
 
 int main(void)
 {
+    uint8_t i;
+
     neoSetTextColour(7, 0);
     neoCls();
     g_mousePresent = 0;
@@ -66,6 +70,23 @@ int main(void)
     /* Reset: everything silent. */
     sounds_reset();
     printf("R=%u\n", (unsigned)neoSoundStatus(0));
+
+    /* Fire failure, out of ammo: two tweet notes appended on ch 1. */
+    g_ammoBase = 0;
+    g_ammoReserve = 0;
+    entities_fire_abm();
+    printf("T=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
+
+    /* Fire failure, all 8 ABM slots busy: two tweet notes again. */
+    sounds_reset();
+    g_ammoBase = 10;
+    g_abmActive = ABM_SLOTS;
+    for (i = 0; i < ABM_SLOTS; ++i) {
+        g_abms[i].alive = 1;
+    }
+    entities_fire_abm();
+    printf("Q=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
+    sounds_reset();
     printf("DONE");
 
     while (neoReadChar() == 0) {
