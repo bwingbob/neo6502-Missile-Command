@@ -803,7 +803,65 @@ the original arcade, pointing at the rev 3 disassembly.  Verified against
   abmtest/exptest parity rows unchanged; smarttest, planetest, flowtest
   (incl. replay) and the in-game regression all pass.
 
+## Phase 13 - Arcade ground art (playtest follow-up) - **DONE**
+
+The user asked to make the cities and scenery look like the original,
+using the capture.  Measured from gfx_src/atari000.avi frame 0 (the
+wave-1 ground scene) with a two-colour mask (cityscan3.py): the arcade
+ground uses exactly two colours - green (104,123,6) and blue
+(13,58,115).  Capture-to-screen mapping: our_x = capture_x - 8, our_y =
+capture_y - 4 (the capture's 6-row band, rows 210-215, lands on our
+206-211, keeping GROUND_Y = 206 as the gameplay anchor).
+
+- **Ground band**: 6 rows, full width, our rows 206-211.  Below it:
+  black (the .bsc's navy fill, orange ground line and grey ridge hills
+  are gone - the arcade has no hills).  render_draw_ridge keeps its
+  name and caller but now repaints the band segment for the scenery
+  restore path.
+- **Cities**: six identical green skylines, 24 px wide (centre -12..
+  +11), rows 198..207 - stepped towers (rel 4-5 tall, 8-9, 12-15,
+  18-19), a 22-wide roof mass (rows 204-205) and a 24-wide base
+  overlapping the band's top two rows.  cityX positions unchanged.
+- **Battery**: a stepped blue dome, 30 px wide (our 146..175), rows
+  196..205, drawn on our base centre 160 (capture centre 171); green
+  centre tip rows 194..199 and green launcher tubes/windows inside the
+  dome and on the band rows (206..211).  ABMs still launch from
+  (160,196), under the dome tip.
+- **Destroyed city** (capture frame 900): the skyline is cleared, the
+  band top restored, a 2x2 green rubble block at the city's left edge
+  (rows 204-205) and an 8-wide crater notch in the band (rows 208-209).
+- **Damaged battery**: interpretation in the same colours (the capture
+  never shows one): dome cleared, low mound rows 204-205, tubes
+  removed.
+- Colours: palette 10 (0,135,81) for the arcade green, palette 4
+  (29,43,83) for the band blue - the closest firmware-palette entries.
+- **Scenery cache adjustments**: the patch block is 36x20 (was 17x20)
+  to cover a whole city or the dome; scenery_restore_band's vector
+  branch repaints the band, black-below-band, cities ( +-13 window)
+  and the base (144..179 window).  Ammo dots sit below the band on
+  black (clear rect colour 0).
+- **Verified** (smarttest.c phase E pixel probes, palette indexes):
+  alive city roof/tower (CA/CT=0A), band (CB=04), dome tip/body
+  (DT=0A, DB=04), dead-city rubble/notch/band-top (CR=0A, CN=00,
+  CP=04), damaged-base mound + tubes-gone (HM=04, HT=04) and the
+  repaired tip (HR=0A).  blittest updated for the new art (base probe
+  P3/Q3 = the green tip 10; ridge probe now sky 0; ground probe now
+  black 0; the harness destroy box no longer erases band rows the
+  city draw does not own) - patch and vector-restore branches both
+  verified.  planetest/flowtest (Y/N replay)/bench pass; bench
+  unchanged (19.71 cs/cycle, same state checksum - the statics are
+  not in the per-frame path).  Harness fix: smarttest/benchtest/
+  planetest/blittest never set g_cityAlive, so they were drawing all
+  cities DEAD (zero-initialised state); they now set the flags
+  before refresh_cities.
+- Known deltas, accepted: city x positions are the .bsc's (35/75/115/
+  205/245/285) vs the capture's (39.5/77.5/117.5/207.5/245.5/281.5) -
+  within 5 px, gameplay anchors kept; palette greens/blues are the
+  firmware's nearest entries, not the capture's exact RGB.
+
 ## Suggested order of work (task-sized)
+
+
 
 1. Phase 0 scripts + VS Code files + hello gate.
 2. Phase 1 wrapper harness (incl. `neo6502_api.c` fixes it exposes).

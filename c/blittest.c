@@ -28,6 +28,7 @@
 
 int main(void)
 {
+    uint8_t ci;
     uint8_t p1;
     uint8_t p2;
     uint8_t p3;
@@ -50,14 +51,20 @@ int main(void)
     neoCls();
     neoSetTextColour(7, 0);
     render_draw_background();
+    for (ci = 0; ci < CITY_COUNT; ++ci) {
+        g_cityAlive[ci] = 1;        /* the harness draws a live scene */
+    }
     render_refresh_cities();
     render_draw_base(0);
     scenery_capture();
 
-    /* Destroy city 2's pixels, repaint it, patch the cache. */
+    /* Destroy city 2's pixels, repaint it, patch the cache.  The clear
+     * box stops at the city art's bottom row: the band rows below are
+     * static scenery the city draw does not own (the restore path
+     * repaints them). */
     neoGfxColour(0);
     neoGfxSolid(1);
-    neoDrawRect(g_cityX[2] - 8, 194, g_cityX[2] + 8, 213);
+    neoDrawRect(g_cityX[2] - 8, 194, g_cityX[2] + 8, 205);
     render_draw_city(2);
     scenery_patch_city(g_cityX[2] - 8);
 

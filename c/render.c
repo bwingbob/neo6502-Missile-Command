@@ -59,93 +59,100 @@ void render_init_sprites(void)
 
 /* ------------------------------------------------------------------ */
 /* Background and ridge (.bsc Draw.Background/Draw.Ridge/Ridge.Segment) */
+/*                                                                      */
+/* Art provenance: measured from the arcade capture gfx_src/atari000.avi */
+/* (frame 0, the wave-1 ground scene).  Mapping: our_x = capture_x - 8, */
+/* our_y = capture_y - 4 (the capture band rows 210-215 land on our     */
+/* 206-211, with GROUND_Y kept at 206 as the gameplay anchor).  The     */
+/* arcade ground is a 6-row blue band (13,58,115 -> palette 4) with     */
+/* green (104,123,6 -> palette 10) city skylines and one blue dome      */
+/* battery; there are no hills and nothing below the band.  The .bsc's  */
+/* navy ground fill, orange line and grey ridge hills are gone.         */
 /* ------------------------------------------------------------------ */
 
 void render_draw_background(void)
 {
-    neoGfxColour(4);                                /* ground fill  */
+    neoGfxColour(4);                                /* the ground band */
     neoGfxSolid(1);
-    neoDrawRect(0, GROUND_Y, 319, 239);
-    neoGfxColour(11);                               /* ground line  */
-    neoGfxSolid(0);
-    neoDrawLine(0, GROUND_Y, 319, GROUND_Y);
-    neoGfxColour(9);                                /* ridge lines  */
-    neoDrawLine(0, 200, 40, 196);
-    neoDrawLine(40, 196, 80, 200);
-    neoDrawLine(120, 200, 160, 196);
-    neoDrawLine(160, 196, 200, 200);
-    neoDrawLine(240, 200, 280, 196);
-    neoDrawLine(280, 196, 319, 200);
+    neoDrawRect(0, GROUND_Y, 319, GROUND_Y + 5);
+    /* rows 212..239 stay black (neoCls); the arcade shows nothing
+     * below the band but the ammo counter. */
 }
 
-/* .bsc Ridge.Segment: clip a ridge line to [x1,x2]; used by the scenery
- * restore path, not by the initial draw. */
-static void ridge_segment(int16_t xa, int16_t ya, int16_t xb, int16_t yb,
-                          int16_t x1, int16_t x2)
-{
-    int16_t lo = xa;
-    int16_t hi = xb;
-    int16_t yla;
-    int16_t yhi;
-
-    if (x1 > lo) {
-        lo = x1;
-    }
-    if (x2 < hi) {
-        hi = x2;
-    }
-    if (lo <= hi) {
-        /* .bsc uses \ (truncate toward zero); same as C integer division. */
-        yla = ya + (int16_t)((int32_t)(yb - ya) * (lo - xa) / (xb - xa));
-        yhi = ya + (int16_t)((int32_t)(yb - ya) * (hi - xa) / (xb - xa));
-        neoGfxColour(9);
-        neoGfxSolid(0);
-        neoDrawLine(lo, yla, hi, yhi);
-    }
-}
-
+/* .bsc Ridge.Segment -> ground band segment: the hills are gone; this
+ * repaints the band rows over a clipped x range for the scenery
+ * restore path (the function keeps its name and caller). */
 void render_draw_ridge(int16_t x1, int16_t x2)
 {
-    ridge_segment(0, 200, 40, 196, x1, x2);
-    ridge_segment(40, 196, 80, 200, x1, x2);
-    ridge_segment(120, 200, 160, 196, x1, x2);
-    ridge_segment(160, 196, 200, 200, x1, x2);
-    ridge_segment(240, 200, 280, 196, x1, x2);
-    ridge_segment(280, 196, 319, 200, x1, x2);
+    int16_t lo = x1;
+    int16_t hi = x2;
+
+    if (lo < 0) {
+        lo = 0;
+    }
+    if (hi > 319) {
+        hi = 319;
+    }
+    if (lo <= hi) {
+        neoGfxColour(4);
+        neoGfxSolid(1);
+        neoDrawRect(lo, GROUND_Y, hi, GROUND_Y + 5);
+    }
 }
 
 /* ------------------------------------------------------------------ */
 /* Cities and base (.bsc Draw.City/Refresh.Cities/Draw.Base)            */
+/*                                                                      */
+/* Bitmaps measured from the capture (frame 0; mapping above).  A city  */
+/* is 24 px wide (our x = city centre -12 .. +11), rows 198..207; its   */
+/* bottom two rows sit on the band's top rows.  A destroyed city leaves */
+/* a 2x2 green rubble block at the city's left edge and an 8-wide notch */
+/* in the band (capture frame 900).  The battery is a stepped blue dome */
+/* (30 px wide, rows 196..205) with a green centre tip and green        */
+/* launcher tubes on the band rows; capture centre 171 -> drawn on our  */
+/* base centre 160.                                                     */
 /* ------------------------------------------------------------------ */
+
+#define CITY_GREEN 10
+#define BAND_BLUE  4
+
+static void draw_city_alive(int16_t lft)
+{
+    neoGfxColour(CITY_GREEN);
+    neoGfxSolid(1);
+    neoDrawRect(lft + 4, 198, lft + 5, 203);    /* tall tower        */
+    neoDrawRect(lft + 8, 200, lft + 9, 203);    /* second tower      */
+    neoDrawRect(lft + 12, 200, lft + 13, 203);  /* third tower       */
+    neoDrawRect(lft + 12, 202, lft + 15, 203);  /*   widened         */
+    neoDrawRect(lft + 2, 202, lft + 3, 203);    /* tall tower base   */
+    neoDrawRect(lft + 18, 202, lft + 19, 203);  /* fourth tower      */
+    neoDrawRect(lft, 204, lft + 21, 205);       /* roof mass         */
+    neoDrawRect(lft, 206, lft + 23, 207);       /* band-level base   */
+}
+
+static void draw_city_dead(int16_t lft)
+{
+    neoGfxColour(0);                            /* clear the skyline */
+    neoGfxSolid(1);
+    neoDrawRect(lft, 198, lft + 23, 205);
+    neoGfxColour(BAND_BLUE);
+    neoDrawRect(lft, 206, lft + 23, 207);       /* band top restored */
+    neoGfxColour(CITY_GREEN);
+    neoDrawRect(lft, 204, lft + 1, 205);        /* rubble block      */
+    neoGfxColour(0);
+    neoDrawRect(lft + 8, 208, lft + 15, 209);   /* crater notch      */
+}
 
 void render_draw_city(uint8_t i)
 {
-    int16_t x = g_cityX[i];
+    int16_t lft = (int16_t)(g_cityX[i] - 12);
 
-    neoGfxColour(0);                                /* black plinth  */
-    neoGfxSolid(1);
-    neoDrawRect(x - 8, 194, x + 8, 205);
-    neoGfxColour(4);
-    neoDrawRect(x - 8, 206, x + 8, 213);
     if (g_cityAlive[i]) {
-        neoGfxColour(4);
-        neoDrawRect(x - 6, 198, x + 6, 204);
-        neoGfxColour(11);
-        neoDrawRect(x - 5, 196, x + 5, 197);
-        neoGfxColour(3);
-        neoDrawRect(x - 4, 200, x - 2, 201);
-        neoDrawRect(x + 1, 200, x + 3, 201);
-        neoGfxColour(6);
-        neoGfxSolid(0);
-        neoDrawPixel(x, 194);
+        draw_city_alive(lft);
     } else {
-        neoGfxColour(9);
-        neoGfxSolid(1);
-        neoDrawRect(x - 6, 202, x + 6, 204);
-        neoGfxColour(12);
-        neoDrawRect(x - 4, 200, x + 4, 201);
+        draw_city_dead(lft);
     }
-    scenery_patch_city(x - 8);      /* .bsc: if blit.valid then Blit.Cache.Patch */
+    scenery_patch_city(lft);        /* .bsc: if blit.valid then Blit.Cache.Patch */
 }
 
 void render_refresh_cities(void)
@@ -160,27 +167,68 @@ void render_refresh_cities(void)
 void render_draw_base(uint8_t damaged)
 {
     g_baseDamaged = damaged;
-    neoGfxColour(0);                                /* black plinth  */
-    neoGfxSolid(1);
-    neoDrawRect(152, 194, 168, 205);
-    neoGfxColour(4);
-    neoDrawRect(152, 206, 168, 213);
     if (damaged == 0) {
-        neoGfxColour(7);
-        neoDrawRect(156, 198, 164, 200);
-        neoGfxColour(4);
-        neoDrawRect(154, 201, 166, 204);
-        neoGfxColour(3);
-        neoDrawRect(158, 194, 162, 197);
+        neoGfxColour(BAND_BLUE);                    /* the dome      */
+        neoGfxSolid(1);
+        neoDrawRect(154, 196, 159, 197);
+        neoDrawRect(162, 196, 167, 197);
+        neoDrawRect(152, 198, 159, 199);
+        neoDrawRect(162, 198, 169, 199);
+        neoDrawRect(150, 200, 153, 201);
+        neoDrawRect(156, 200, 157, 201);
+        neoDrawRect(160, 200, 161, 201);
+        neoDrawRect(164, 200, 167, 201);
+        neoDrawRect(148, 202, 153, 203);
+        neoDrawRect(156, 202, 165, 203);
+        neoDrawRect(168, 202, 175, 203);
+        neoDrawRect(146, 204, 147, 205);
+        neoDrawRect(150, 204, 153, 205);
+        neoDrawRect(156, 204, 159, 205);
+        neoDrawRect(162, 204, 165, 205);
+        neoDrawRect(168, 204, 171, 205);
+        neoDrawRect(174, 204, 175, 205);
+        neoGfxColour(CITY_GREEN);                   /* tip + tubes   */
+        neoDrawRect(160, 194, 161, 199);
+        neoDrawRect(154, 200, 155, 201);
+        neoDrawRect(158, 200, 159, 201);
+        neoDrawRect(162, 200, 163, 201);
+        neoDrawRect(154, 202, 155, 203);
+        neoDrawRect(166, 202, 167, 203);
+        neoDrawRect(148, 204, 149, 205);
+        neoDrawRect(154, 204, 155, 205);
+        neoDrawRect(160, 204, 161, 205);
+        neoDrawRect(166, 204, 167, 205);
+        neoDrawRect(172, 204, 173, 205);
+        neoDrawRect(150, 206, 151, 207);            /* band top tubes */
+        neoDrawRect(155, 206, 156, 207);
+        neoDrawRect(159, 206, 160, 207);
+        neoDrawRect(163, 206, 164, 207);
+        neoDrawRect(167, 206, 168, 207);
+        neoDrawRect(171, 206, 172, 207);
+        neoDrawRect(175, 206, 176, 207);
+        neoDrawRect(150, 208, 151, 209);
+        neoDrawRect(161, 208, 162, 209);
+        neoDrawRect(172, 208, 173, 209);
+        neoDrawRect(148, 210, 149, 211);
+        neoDrawRect(152, 210, 153, 211);
+        neoDrawRect(160, 210, 161, 211);
+        neoDrawRect(164, 210, 165, 211);
+        neoDrawRect(172, 210, 173, 211);
+        neoDrawRect(176, 210, 177, 211);
     } else {
-        neoGfxColour(9);
-        neoDrawRect(154, 202, 158, 204);
-        neoDrawRect(163, 201, 167, 204);
-        neoGfxColour(15);
-        neoGfxSolid(0);
-        neoDrawPixel(160, 198);
+        /* Damaged battery: a low rubble mound.  The capture never shows
+         * a destroyed launcher, so this is an interpretation in the
+         * same colours: dome area cleared, mound on the band top. */
+        neoGfxColour(0);
+        neoGfxSolid(1);
+        neoDrawRect(144, 194, 177, 205);
+        neoGfxColour(BAND_BLUE);
+        neoDrawRect(144, 206, 177, 211);            /* band, tubes gone */
+        neoDrawRect(148, 204, 173, 205);            /* the mound    */
+        neoGfxColour(CITY_GREEN);
+        neoDrawRect(159, 202, 160, 203);
     }
-    scenery_patch_city(152);        /* .bsc: if blit.valid then Blit.Cache.Patch */
+    scenery_patch_city(144);        /* .bsc: if blit.valid then Blit.Cache.Patch */
 }
 
 /* ------------------------------------------------------------------ */
@@ -209,7 +257,7 @@ void render_draw_ammo_dots(void)
 {
     uint8_t i;
 
-    neoGfxColour(4);
+    neoGfxColour(0);                /* black below the band           */
     neoGfxSolid(1);
     neoDrawRect(144, 212, 176, 216);
     if (g_ammoBase > 0) {

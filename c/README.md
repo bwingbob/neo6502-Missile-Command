@@ -334,22 +334,36 @@ BASIC-only infrastructure is intentionally absent:
 
 ## Graphics bank and art
 
-`../gfx_src/make_sprites.py` generates the 16×16 sprite sheet; `makeimg.zip`
-turns it into `graphics.gfx`. The current bank has 17 sprites:
+Two art sources feed the look:
 
-| Image | Sprite | Source |
-|-------|--------|--------|
-| `$80` | aiming crosshair | NeoBasic original |
-| `$8E` | jet | arcade capture, frame 120 |
-| `$8F` | flying saucer | arcade capture, frame 1020 |
-| `$90` | smart-missile head | arcade capture, ~35 s (frame 1744) |
+- **Sprite bank** (`graphics.gfx`, from `../gfx_src/make_sprites.py` +
+  `makeimg.zip`): the 16×16 sprites — crosshair `$80`, jet `$8E`, saucer
+  `$8F`, smart-missile head `$90` (17 sprites, 2432 bytes). The first 14
+  sprites are byte-identical to the original bank. The jet and saucer are
+  magenta and were measured from the user-provided capture
+  `../gfx_src/atari000.avi`: the jet flies left-to-right from 0 s (the
+  sprite flip handles right-to-left passes), and the saucer is a symmetric
+  spoked starburst drifting right-to-left from 15 s. To change the bank,
+  edit `make_sprites.py`, re-run it followed by `makeimg`, and copy the
+  result into `../storage/graphics.gfx`.
+- **Ground scene** (bitmap primitives in `render.c`, measured from the
+  capture's frame 0 with `../gfx_src/cityscan3.py`; capture maps to our
+  screen at −8 x, −4 y): a 6-row blue ground band (our rows 206–211, the
+  arcade's 210–215), six identical green city skylines (24 px wide, rows
+  198–207, sitting on the band), and the central battery as a stepped blue
+  dome (30 px, rows 194–205) with a green centre tip and green launcher
+  tubes on the band rows. The arcade has no hills and nothing below the
+  band, so the .bsc's navy ground fill, orange line and grey ridge are
+  gone; the ammo counter sits below the band on black. Destroyed city
+  (capture frame 900): a 2×2 green rubble block at the city's left edge
+  plus an 8-wide crater notch in the band. The capture never shows a
+  destroyed launcher, so the damaged battery is an interpretation in the
+  same colours (a low mound, tubes gone). The ground bitmaps are
+  documented and changed in `render.c`.
 
-The first 14 sprites are byte-identical to the original bank. The jet and
-saucer are magenta and were measured from the user-provided capture
-`../gfx_src/atari000.avi`: the jet flies left-to-right from 0 s (the sprite flip
-handles right-to-left passes), and the saucer is a symmetric spoked starburst
-drifting right-to-left from 15 s. To change art, edit `make_sprites.py`,
-re-run it followed by `makeimg`, and copy the result into `../storage/graphics.gfx`.
+Colours: the arcade's city green (104,123,6) maps to firmware palette
+index 10 and its band blue (13,58,115) to index 4 — the closest entries in
+the firmware's fixed palette.
 
 ## Source layout
 

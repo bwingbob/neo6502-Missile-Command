@@ -23,6 +23,11 @@
  *   TR=<byte>    clear-sky control probe (background only)
  *   RD=<count>   trail-colour pixels on the mid path after a full
  *                dynamic redraw (0 = the repaint draws no trail)
+ *   C*=...       arcade ground-art probes: CA city roof, CT city tower,
+ *                CB band, DT dome tip, DB dome body (alive), then city
+ *                3 killed: CR rubble, CN crater notch, CP band top;
+ *                then the base damaged (HM mound, HT tubes gone) and
+ *                repaired (HR tip back)
  *   DONE
  */
 
@@ -74,6 +79,9 @@ int main(void)
     neoCls();
     neoSetTextColour(7, 0);
     render_draw_background();
+    for (k = 0; k < CITY_COUNT; ++k) {
+        g_cityAlive[k] = 1;         /* the harness draws a live scene */
+    }
     render_refresh_cities();
     render_draw_base(0);
     neoSpriteSet(0, g_aim.x, g_aim.y, 0, 0, NEO_ANCHOR_C);
@@ -147,6 +155,26 @@ int main(void)
         }
         printf("RD=%u\n", (unsigned)hits);
     }
+
+    /* Phase E: the arcade ground art (measured from the capture,
+     * frame 0).  Palette probes: city green 10 = 0x0A, band blue
+     * 4 = 0x04, black 0.  City 1 sits at x35 (left edge 23), the dome
+     * on 160, city 3 at x115 (left edge 103). */
+    printf("CA=%02X\n", (unsigned)neoReadPixel(30, 204));
+    printf("CT=%02X\n", (unsigned)neoReadPixel(27, 198));
+    printf("CB=%02X\n", (unsigned)neoReadPixel(60, 208));
+    printf("DT=%02X\n", (unsigned)neoReadPixel(160, 195));
+    printf("DB=%02X\n", (unsigned)neoReadPixel(150, 204));
+    g_cityAlive[2] = 0;
+    render_draw_city(2);
+    printf("CR=%02X\n", (unsigned)neoReadPixel(103, 204));
+    printf("CN=%02X\n", (unsigned)neoReadPixel(111, 208));
+    printf("CP=%02X\n", (unsigned)neoReadPixel(110, 206));
+    render_draw_base(1);            /* damaged: mound, tubes gone     */
+    printf("HM=%02X\n", (unsigned)neoReadPixel(160, 204));
+    printf("HT=%02X\n", (unsigned)neoReadPixel(150, 206));
+    render_draw_base(0);            /* repaired: tip back             */
+    printf("HR=%02X\n", (unsigned)neoReadPixel(160, 195));
     printf("DONE");
 
     while (neoReadChar() == 0) {

@@ -35,6 +35,7 @@
 
 int main(void)
 {
+    uint8_t ci;
     uint16_t guard;
     int16_t x0;
     int16_t x1;
@@ -54,6 +55,9 @@ int main(void)
     neoCls();
     neoSetTextColour(7, 0);
     render_draw_background();
+    for (ci = 0; ci < CITY_COUNT; ++ci) {
+        g_cityAlive[ci] = 1;        /* the harness draws a live scene */
+    }
     render_refresh_cities();
     render_draw_base(0);
 

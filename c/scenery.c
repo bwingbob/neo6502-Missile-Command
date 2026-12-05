@@ -72,8 +72,10 @@ static void scenery_blit_simple(uint8_t sp, uint16_t sa, uint8_t dp,
 /* Blit.Cache.Patch (lines 1698-1724)                                   */
 /* ------------------------------------------------------------------ */
 
-/* Refresh the cached strip's city/base block (17x20 at video row 194)
- * from the framebuffer after a repaint, via the complex blit. */
+/* Refresh the cached strip's city/base block (36x20 at video row 194)
+ * from the framebuffer after a repaint, via the complex blit.  The
+ * arcade city is 24 px wide (centre -12..+11) and the dome 30 px
+ * (144..177), so one 36-wide patch covers either. */
 void scenery_patch_city(int16_t x)
 {
     uint16_t srcAddr;
@@ -91,7 +93,7 @@ void scenery_patch_city(int16_t x)
     blitArea[4] = 320 & 0xFF;                   /* stride             */
     blitArea[5] = 320 >> 8;
     blitArea[9] = 20;                           /* height             */
-    blitArea[10] = 17;                          /* width              */
+    blitArea[10] = 36;                          /* width              */
 
     dstAddr = (uint16_t)(0x4000u + 1280u + x);  /* cache row 194      */
     blitArea[12] = (uint8_t)(dstAddr & 0xFF);
@@ -133,8 +135,9 @@ void scenery_capture(void)
 
 /* With a valid cache, blit the pristine strip back over rows 190-239
  * unless a live explosion sits low enough to be wiped by the full-strip
- * copy; otherwise redraw ridge, ground, cities and base across the
- * clipped x range. */
+ * copy; otherwise redraw the ground band, cities and base across the
+ * clipped x range (the arcade has no hills and nothing below the
+ * band). */
 void scenery_restore_band(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
 {
     uint8_t useBlit = g_blitValid;
@@ -168,21 +171,18 @@ void scenery_restore_band(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
                 gx2 = 319;
             }
             if (gx1 <= gx2) {
-                render_draw_ridge(gx1, gx2);
+                render_draw_ridge(gx1, gx2);    /* the band segment */
                 if (y2 >= GROUND_Y) {
-                    neoGfxColour(4);
+                    neoGfxColour(0);
                     neoGfxSolid(1);
-                    neoDrawRect(gx1, GROUND_Y, gx2, 239);
-                    neoGfxColour(11);
-                    neoGfxSolid(0);
-                    neoDrawLine(gx1, GROUND_Y, gx2, GROUND_Y);
+                    neoDrawRect(gx1, GROUND_Y + 6, gx2, 239);
                 }
                 for (i = 0; i < CITY_COUNT; ++i) {
-                    if (g_cityX[i] + 8 >= gx1 && g_cityX[i] - 8 <= gx2) {
+                    if (g_cityX[i] + 13 >= gx1 && g_cityX[i] - 13 <= gx2) {
                         render_draw_city(i);
                     }
                 }
-                if (gx2 >= 152 && gx1 <= 168) {
+                if (gx2 >= 144 && gx1 <= 179) {
                     render_draw_base(g_baseDamaged);
                 }
             }
