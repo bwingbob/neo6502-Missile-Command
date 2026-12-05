@@ -1174,8 +1174,10 @@ void entities_update_enemies(void)
                 /* Smart missile head rides a sprite (Phase 11: the
                  * .bsc optimization dropped the old sprite version's
                  * head sprite for a plain line; the arcade marker is
-                 * the magenta half-diamond $90).  The trail line
-                 * underneath is unchanged. */
+                 * the magenta half-diamond $90).  Smart bombs paint
+                 * no trail at all - the arcade shows only the marker
+                 * (the incremental segment above and the Redraw.
+                 * Dynamic polyline both skip kind 2). */
                 if (g_enemies[i].kind == 2) {
                     neoSpriteSet((uint8_t)(3 + i), ix, iy,
                                  IMG_SMART, 0, NEO_ANCHOR_C);

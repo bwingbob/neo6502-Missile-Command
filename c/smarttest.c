@@ -11,6 +11,9 @@
  *      straight-line velocity step.
  *   C. smart bombs paint no trail: sample pixels at the bomb's past
  *      positions and report the highest ink found (0 = clean).
+ *   D. the full-polyline repaint path (Redraw.Dynamic -> Draw.Enemy.
+ *      Trail) must also skip smart bombs; a row scan across the mid
+ *      path reports the number of trail-colour (5) pixels.
  *
  * Rows:
  *   P1=<x>,<y>   sprite position after 8 tracked updates
@@ -18,6 +21,8 @@
  *   DODGE=<0/1>  1 when the step deviates from the velocity step
  *   RBn=<byte>   raw pixel bytes along the travelled path
  *   TR=<byte>    clear-sky control probe (background only)
+ *   RD=<count>   trail-colour pixels on the mid path after a full
+ *                dynamic redraw (0 = the repaint draws no trail)
  *   DONE
  */
 
@@ -112,6 +117,36 @@ int main(void)
         printf("RB%u=%02X\n", (unsigned)k, (unsigned)ink);
     }
     printf("TR=%02X\n", (unsigned)neoReadPixel(200, 100));
+
+    /* Phase D: the Redraw.Dynamic full-polyline path (render_draw_
+     * enemy_trail) must not paint smart bombs either.  The bomb's
+     * path spawn->head is straight (no vertices were added), so a
+     * scan across the row halfway between spawn and head finds the
+     * trail exactly once if it is drawn.  The planted explosion's
+     * ring (centre y = py0+20, radius 13) cannot reach this row. */
+    {
+        int16_t midY = (int16_t)((g_enemies[0].sy + g_enemies[0].y) / 2);
+        int16_t x1 = g_enemies[0].sx;
+        int16_t x2 = g_enemies[0].x;
+        int16_t lo = (x1 < x2) ? x1 : x2;
+        int16_t hi = (x1 < x2) ? x2 : x1;
+        int16_t t;
+        uint8_t hits = 0;
+
+        if (lo < 2) {
+            lo = 2;
+        }
+        if (hi > 317) {
+            hi = 317;
+        }
+        render_redraw_dynamic();
+        for (t = lo; t <= hi; ++t) {
+            if (neoReadPixel(t, midY) == 5) {
+                hits += 1;
+            }
+        }
+        printf("RD=%u\n", (unsigned)hits);
+    }
     printf("DONE");
 
     while (neoReadChar() == 0) {

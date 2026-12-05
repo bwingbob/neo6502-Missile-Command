@@ -399,7 +399,10 @@ void render_draw_explosion(uint8_t n)
 }
 
 /* .bsc Draw.Enemy.Trail (lines 1798-1817): the full polyline from the
- * spawn point through the bend ring to the current position. */
+ * spawn point through the bend ring to the current position.  Smart
+ * bombs (kind 2) are excluded: the arcade shows only the half-diamond
+ * marker, so neither the incremental segment nor this repaint path may
+ * draw a trail for them. */
 void render_draw_enemy_trail(uint8_t n)
 {
     uint8_t c = 1;
@@ -408,11 +411,11 @@ void render_draw_enemy_trail(uint8_t n)
     if (g_enemies[n].alive == 0) {
         return;
     }
+    if (g_enemies[n].kind == 2) {
+        return;                     /* smart bombs fly clean */
+    }
     if (g_enemies[n].kind == 1) {
         c = 6;
-    }
-    if (g_enemies[n].kind == 2) {
-        c = 5;
     }
     if (g_enemies[n].vtxN > 0) {
         render_draw_trail_segment(g_enemies[n].sx, g_enemies[n].sy,

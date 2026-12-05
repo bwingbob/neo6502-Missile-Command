@@ -665,6 +665,17 @@ and each drops one MIRV at a random point if not shot down first.
   - Smart bombs also paint NO trail now (arcade shows only the
     half-diamond marker): the trail line and the wall-bounce trail
     vertices are skipped for kind 2.
+    - Playtest follow-up: the first pass missed the FULL-POLYLINE
+      repaint path (Redraw.Dynamic -> render_draw_enemy_trail), so
+      smart bombs grew trails again whenever an explosion or clear
+      crossed them - constant in busy later waves, which is how the
+      user saw trails past wave 9.  render_draw_enemy_trail now
+      returns early for kind 2 (the only caller is Redraw.Dynamic;
+      the three trail-segment call sites are the ABM flight, the
+      kind!=2 incremental segment, and this polyline).
+    - Verified by c/smarttest.c phase D (RD row): a row scan across
+      the mid path after a full render_redraw_dynamic finds 0
+      trail-colour pixels with the fix, 1 without (reproduced first).
   - Verified by c/smarttest.c: sprite tracking (P1=152,86), dodge
     deviation from the velocity step under a planted explosion
     (ST=-4,0 vs straight (-1,4) - a sideways evade, DODGE=1), and
