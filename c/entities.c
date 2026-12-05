@@ -1675,9 +1675,7 @@ void entities_update_explosions(void)
     for (k = 0; k < 5; ++k) {
         uint8_t n;
         uint8_t i;
-        int32_t steps;
         uint8_t age;
-        uint8_t before;
 
         if (neoGetTimer32() >= g_sim.end) {
             break;              /* .bsc line 2063: pass deadline         */
@@ -1689,6 +1687,9 @@ void entities_update_explosions(void)
         i = (uint8_t)(n * 2 + g_sim.parity);
 
         if (g_explosions[i].alive) {
+            uint8_t lastr;
+            int32_t steps;
+
             steps = (int32_t)g_sim.clock - g_explosions[i].lastTick;
             if (steps < 1) {
                 steps = 1;
@@ -1698,10 +1699,15 @@ void entities_update_explosions(void)
             }
             g_explosions[i].lastTick = (int16_t)g_sim.clock;
 
+            /* The last PAINTED radius (the disc on screen right now).
+             * The sequence ends at radius 0, so the expiry erase must
+             * use this - erasing with the collapsed end radius would
+             * leave the final small disc stuck on screen. */
+            lastr = g_explosions[i].radius;
+
             /* The arcade advances the radius INDEX once per update
              * ($546f); the table ends at index $1b, where the slot
              * expires.  Catch-up re-plays the sequence per tick. */
-            before = g_explosions[i].age;
             age = g_explosions[i].age;
             if (age > EXP_SEQ_END) {
                 age = EXP_SEQ_END;
@@ -1724,20 +1730,17 @@ void entities_update_explosions(void)
             if (age >= EXP_SEQ_END) {
                 g_explosions[i].alive = 0;
                 g_expActive -= 1;
-                /* Erase the painted disc exactly (per-pixel rects), and
-                 * for ground blasts restore the band/cities the rings
-                 * overlapped. */
+                /* Erase the last painted disc exactly (the end of the
+                 * sequence has collapsed to radius 0, which would
+                 * erase nothing), and for ground blasts restore the
+                 * band/cities the rings overlapped. */
                 render_blast_fill(g_explosions[i].x, g_explosions[i].y,
-                                  g_explosions[i].radius, 0);
-                if (g_explosions[i].y + g_explosions[i].radius >= 190) {
-                    int16_t x1 = (int16_t)(g_explosions[i].x -
-                                           g_explosions[i].radius - 1);
-                    int16_t x2 = (int16_t)(g_explosions[i].x +
-                                           g_explosions[i].radius + 1);
-                    int16_t y1 = (int16_t)(g_explosions[i].y -
-                                           g_explosions[i].radius - 1);
-                    int16_t y2 = (int16_t)(g_explosions[i].y +
-                                           g_explosions[i].radius + 1);
+                                  lastr, 0);
+                if (g_explosions[i].y + lastr >= 190) {
+                    int16_t x1 = (int16_t)(g_explosions[i].x - lastr - 1);
+                    int16_t x2 = (int16_t)(g_explosions[i].x + lastr + 1);
+                    int16_t y1 = (int16_t)(g_explosions[i].y - lastr - 1);
+                    int16_t y2 = (int16_t)(g_explosions[i].y + lastr + 1);
 
                     if (x1 < 0) {
                         x1 = 0;
@@ -1753,22 +1756,28 @@ void entities_update_explosions(void)
                     }
                     scenery_restore_band(x1, y1, x2, y2);
                 }
+                /* The black erase punches holes in overlapping trails
+                 * and blasts; the deferred pass repaints them. */
+                entities_request_redraw();
                 park_explosion(i);
             } else {
+                uint8_t r = g_expRadiiPx[age];
+
                 /* Blast fill: repaint the disc at the new radius (the
                  * grouped rects are idempotent over the interior, so
                  * expansion and shrink both land correctly). */
-                uint8_t r = g_expRadiiPx[age];
-
                 if (r != g_explosions[i].radius) {
                     uint8_t oldr = g_explosions[i].radius;
 
                     g_explosions[i].radius = r;
                     if (r < oldr) {
                         /* Shrink: erase the outer band exactly, then
-                         * repaint the smaller disc. */
+                         * repaint the smaller disc.  The erase punches
+                         * holes in overlapping dynamics; the deferred
+                         * pass repairs them. */
                         render_blast_fill(g_explosions[i].x,
                                           g_explosions[i].y, oldr, 0);
+                        entities_request_redraw();
                     }
                     if (r > 0) {
                         render_blast_fill(g_explosions[i].x,

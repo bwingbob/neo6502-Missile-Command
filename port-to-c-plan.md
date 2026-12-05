@@ -1189,6 +1189,36 @@ through the radius sequence so every update paints/erases real bands.
 
 
 
+## Phase 26 - Blast expiry/clear fix (playtest follow-up) - **DONE**
+
+The user reported that the grouped-rect blasts "do not render
+correctly and do not clear when they are done".  Root cause: the
+arcade radius sequence ENDS at radius 0 (radii 1, 0, 0, 0 at the tail
+- the blast shrinks to nothing before the slot expires), and the
+expiry erase called render_blast_fill with the post-sequence radius -
+which is 0, and the fill returns immediately for radius <= 0.  So the
+last painted small disc (radius 1-2) was never erased: blasts froze
+on screen as small stuck discs, and for ground blasts the scenery
+restore was skipped too (its bbox test also used the collapsed
+radius).
+
+- Fix: capture the LAST PAINTED radius (the pre-update
+  g_explosions[i].radius) before the age advance; the expiry erase
+  and the scenery-restore bbox both use it.  The catch-up loop
+  repaints hit/dodge bands per step but the disc paint happens once
+  per update with the final state, so the pre-update radius IS the
+  last painted state.
+- Also: the shrink and expiry black erases punch holes in
+  overlapping trails/blasts; both now request the deferred redraw so
+  the overlapped dynamics repaint (the .bsc-era mechanism, dropped
+  during the grouped-rect rewrite).
+- Verified: exptest (deaths at the blast expiry frames 13-14, radius
+  sequence to 27, kills at the first band-covered frames), expltest
+  probes, enetest, smarttest, flowtest (Y/N) and the in-game
+  regression all pass.
+
+
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.
