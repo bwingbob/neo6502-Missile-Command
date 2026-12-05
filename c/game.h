@@ -48,13 +48,25 @@
 
 /* ------------------------------------------------------------------ */
 /* Ammo and entities (.bsc lines 143-144, 165-188)                      */
+/*                                                                      */
+/* Arcade cross-check (rev 3 disassembly, 6502disassembly.com):         */
+/*   - 8 in-flight ABM slots (LaunchAbm $52bd scans 8)                  */
+/*   - 8 ICBM/smart-bomb slots, shared (UpdateIcbms $5337 walks 8;      */
+/*     "we can have up to 8 bombs/ICBMs" $5685)                         */
+/*   - 3 silos x up to 10 ABMs each = 30 per wave (abms_left $a0)       */
+/*   - 20 explosion slots (CreateExplosion wraps next_expl_slot at      */
+/*     19, $587c; UpdateExplosions runs 5 sets of 4, $5461)             */
 /* ------------------------------------------------------------------ */
 
 #define AMMO_BASE       10
 #define AMMO_RESERVE    20
-#define MAX_ENEMIES     8
-#define ABM_SLOTS       8
-#define EXP_SLOTS       10
+#define MAX_ENEMIES     8       /* arcade: 8 ICBM/bomb slots, shared    */
+#define ABM_SLOTS       8       /* arcade: 8 in-flight ABM slots        */
+#define EXP_SLOTS       20      /* arcade value; the .bsc used 10 (a
+                                 * BASIC CPU compromise).  Allocation
+                                 * still reuses the oldest slot (the
+                                 * .bsc order scan - equivalent to the
+                                 * arcade's round-robin overwrite).    */
 #define TRAIL_VERTS     32      /* bounded smart-trail ring (.bsc line 172) */
 
 /* ABM flight (.bsc lines 48-49): 12 px per simulation tick, 8.8 velocity. */
@@ -144,6 +156,9 @@ extern uint8_t   g_expActive;
 /* ABM/explosion machinery (Phase 5a). */
 extern uint8_t   g_abmOverloadEnabled;  /* .bsc abm.overload.enabled       */
 extern uint8_t   g_abmOverloadLimit;    /* .bsc abm.overload.limit         */
+extern uint8_t   g_fireGateOff;         /* harness bypass for the arcade
+                                         * fire-budget gate (parity and
+                                         * fixed-load benches)             */
 extern int16_t   g_expNew;              /* .bsc exp.new (-1 = none)        */
 extern uint32_t  g_expSerial;           /* .bsc exp.serial                 */
 extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */

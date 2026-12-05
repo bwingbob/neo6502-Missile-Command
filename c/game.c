@@ -50,6 +50,7 @@ uint8_t   g_expActive;
 /* ABM/explosion machinery; overload guard is default-on (.bsc line 139). */
 uint8_t   g_abmOverloadEnabled = 1;
 uint8_t   g_abmOverloadLimit = ABM_SLOTS;
+uint8_t   g_fireGateOff;
 int16_t   g_expNew = -1;
 uint32_t  g_expSerial;
 uint16_t  g_overloadCount;

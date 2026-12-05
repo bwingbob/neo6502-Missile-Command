@@ -740,6 +740,65 @@ and each drops one MIRV at a random point if not shot down first.
   usual ~25 fps, ~8.5 s to cross.  Under heavy load frames slow, so
   flyers slow with them.  Cosmetic pacing, tuned by one constant.
 
+## Phase 12 - Arcade limits verification (playtest follow-up) - **DONE**
+
+The user asked whether the 8-ABM limit (a .bsc frame-rate measure) matches
+the original arcade, pointing at the rev 3 disassembly.  Verified against
+6502disassembly.com/va-missile-command (MissileCommand rev 3):
+
+- **ABM slots: arcade 8 = ours 8.**  LaunchAbm ($52bd) scans 8 in-flight
+  ABM slots ("8 slots for in-flight ABMs"); the .bsc's 8 slots were not
+  merely a CPU compromise - they match the arcade exactly.
+- **Enemy slots: arcade 8, shared, = ours 8.**  UpdateIcbms ($5337) walks
+  8 ICBM/smart-bomb slots; "we can have up to 8 bombs/ICBMs" ($5685).
+  ICBMs and smart bombs share the slots (general missile slot index
+  0-7 = ABMs, 8-15 = ICBMs/bombs, $5352); our kinds 0/1/2 share the 8
+  enemy slots the same way.
+- **Ammo: arcade 3 silos x up to 10 = 30 per wave (abms_left $a0,
+  "LOW" at 4, "OUT" at 0) = ours 10 loaded + 20 reserve.**  Structure
+  differs (one central base vs three silos), total does not.
+- **Explosion slots: arcade 20, .bsc/ours 10 - FIXED.**  CreateExplosion
+  wraps next_expl_slot at 19 ("total of 20 slots available", $587c);
+  UpdateExplosions runs the 20 slots as 5 sets of 4 ($5461 comment).
+  EXP_SLOTS is now 20; allocation keeps the .bsc oldest-order reuse
+  (equivalent policy to the arcade's round-robin overwrite).  All scan
+  loops already used EXP_SLOTS, so they scaled; exptest's kernel parity
+  rows are unchanged (its scenarios use slots 0-2).
+- **Arcade fire budget: PORTED as the default gate.**  CheckFireButtons
+  ($526b-$5284) refuses a press when (in-flight + exploding ABMs) >= 16
+  or when in-flight + exploding ABMs + live ICBMs + live bombs +
+  exploding ICBMs/bombs (+ its one flier) >= 20 - the arcade's real
+  frame-rate/slot protection, which the .bsc reduced to the coarser
+  abm.active >= 8 opt-in guard.  The port now runs BOTH: the .bsc guard
+  stays (default on, limit 8, no-enemy check) and the arcade budget is
+  always on (arcade_fire_budget in entities.c).  Exploding ABMs are
+  counted as explosions with hadTarget set (the ABM-detonation marker);
+  each active flyer counts 1 (the arcade has a single flier slot).
+  Refused presses play the tweet-tweet (the arcade's SFX_CANT_FIRE is
+  preset $80, unusable on this firmware).  g_overloadCount now counts
+  every refused press for MC_PROFILE.
+  - NOT ported: the arcade's "nothing to shoot at -> hide crosshairs
+    and refuse" ($5269) - the .bsc guard's no-enemy check covers the
+    common case; firing at nothing is harmless here.
+  - Harness bypass: g_fireGateOff (default 0) lets abmtest (parity
+    target = the .bsc, which has no 16/20 budget) and benchtest
+    (fixed load) skip the arcade gate.
+- **Frame cost re-baselined (benchtest, 64-cycle burst):** 8/8/5 load
+  = 19.65 cs/cycle with sound, 19.54 with a stubbed sound module
+  (sounds_stub.c; identical state checksum, so the sound layer is NOT
+  the cost) vs the phase-9 9.79 cs figure, which predates the Phase 11
+  sprite/dodge work.  8/8/16 (arcade-scale explosion load) = 21.45
+  cs/cycle: 11 more maintained explosions cost ~1.8 cs.  The remaining
+  increase vs Phase 9 is not decomposed; plausible contributors are the
+  per-cycle smart-head sprite API calls and richer concurrent blast
+  churn under the 20-slot capacity.
+- **Verified**: soundtest rows T=2 Q=2 (tweet paths, gate on) plus new
+  B20=2 (budget total 21 refused), B16=2 (ABM budget 16 refused), and
+  BOK=1 (budget clear -> launch whoosh) - the refusals exercised with
+  the .bsc guard switched off so the arcade gate is what blocks;
+  abmtest/exptest parity rows unchanged; smarttest, planetest, flowtest
+  (incl. replay) and the in-game regression all pass.
+
 ## Suggested order of work (task-sized)
 
 1. Phase 0 scripts + VS Code files + hello gate.

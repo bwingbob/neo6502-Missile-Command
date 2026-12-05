@@ -120,7 +120,55 @@ void entities_request_redraw(void)
 
 /* ------------------------------------------------------------------ */
 /* Fire.ABM (.bsc lines 968-1020)                                       */
+/*                                                                      */
+/* On top of the .bsc's opt-in overload guard, the port now carries the */
+/* ARCADE fire budget (rev 3 CheckFireButtons, $526b-$5284): a press is */
+/* refused when (in-flight + exploding ABMs) reaches 16, or when the    */
+/* total active ordnance - that sum, plus live ICBMs/smart bombs,       */
+/* exploding ICBMs/bombs, and one per active flier - reaches 20 (the    */
+/* arcade's explosion-slot count).  This is the arcade's frame-rate     */
+/* protection.  Exploding ABMs are the explosions created by ABM        */
+/* detonations (hadTarget); every other explosion is enemy-side.        */
+/* The arcade plays SFX_CANT_FIRE ($80) on a refused press; this        */
+/* firmware rejects SFX presets >= $14, so the press gets the           */
+/* tweet-tweet (sfx_fire_fail) instead.                                 */
+/* Not ported: the arcade's "nothing to shoot at -> hide crosshairs and */
+/* refuse" rule ($5269) - the .bsc guard's no-enemy check covers the    */
+/* common case, and firing at nothing is harmless here.                 */
+/* Harnesses that verify .bsc parity (abmtest) or maintain a fixed load */
+/* (benchtest) set g_fireGateOff.                                       */
 /* ------------------------------------------------------------------ */
+
+/* The arcade budget check.  Returns 1 when a launch is allowed. */
+static uint8_t arcade_fire_budget(void)
+{
+    uint8_t abmExpl = 0;
+    uint8_t icbmExpl = 0;
+    uint8_t total;
+    uint8_t i;
+
+    for (i = 0; i < EXP_SLOTS; ++i) {
+        if (g_explosions[i].alive == 0) {
+            continue;
+        }
+        if (g_explosions[i].hadTarget) {
+            abmExpl += 1;           /* exploding ABM  */
+        } else {
+            icbmExpl += 1;          /* exploding ICBM/bomb */
+        }
+    }
+    total = (uint8_t)(g_abmActive + abmExpl);
+    if (total >= 16) {
+        return 0;                   /* ABM budget exhausted */
+    }
+    total = (uint8_t)(total + g_enemyN + icbmExpl);
+    for (i = 0; i < FLYER_COUNT; ++i) {
+        if (g_flyers[i].alive) {
+            total += 1;             /* the arcade counts its one flier */
+        }
+    }
+    return (uint8_t)(total < 20);
+}
 
 void entities_fire_abm(void)
 {
@@ -144,6 +192,12 @@ void entities_fire_abm(void)
         }
         if (g_enemyN == 0) {
             allowed = 0;
+        }
+    }
+    if (allowed && g_fireGateOff == 0) {
+        if (arcade_fire_budget() == 0) {
+            allowed = 0;            /* arcade 16/20 budget: refuse */
+            g_overloadCount += 1;
         }
     }
 

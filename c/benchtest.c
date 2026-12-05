@@ -12,7 +12,8 @@
  *
  * Rows (below the status band; trails may overwrite the LOAD row mid-
  * run, the final rows are printed after the loop):
- *   LOAD 8/8/5          the maintained counts
+ *   LOAD 8/8/<BENCH_EXP>  the maintained counts (BENCH_EXP: explosions,
+ *                         default 5, the .bsc density-profile load)
  *   CYC=64 CS=<dt>      cycles and elapsed centiseconds
  *   CMS100=<dt*100/64>  cs per cycle, x100
  *   CK=<checksum>       state checksum so the work cannot be elided
@@ -27,6 +28,10 @@
 #include "input.h"
 #include "render.h"
 #include "ui.h"
+
+#ifndef BENCH_EXP
+#define BENCH_EXP 5
+#endif
 
 static const int16_t targets[8][2] = {
     { 40, 40 }, { 280, 40 }, { 40, 180 }, { 280, 180 },
@@ -45,6 +50,8 @@ int main(void)
     neoSetTextColour(7, 0);
     neoCls();
     g_mousePresent = 0;
+    g_fireGateOff = 1;              /* keep the fixed load: no arcade
+                                     * 16/20 budget refusals here       */
     g_wave = 12;
     g_multiplier = 2;
     g_ammoBase = 10;
@@ -72,11 +79,12 @@ int main(void)
         g_aim.y = targets[i][1];
         entities_fire_abm();
     }
-    for (i = 0; i < 5; ++i) {
-        entities_create_explosion((int16_t)(60 + i * 40), 80);
+    for (i = 0; i < BENCH_EXP; ++i) {
+        entities_create_explosion((int16_t)(20 + (i % 8) * 38),
+                                  (int16_t)(60 + (i / 8) * 40));
     }
     neoSetCursor(0, 8);
-    printf("LOAD 8/8/5");
+    printf("LOAD 8/8/%u", (unsigned)BENCH_EXP);
 
     /* One cycle = one full pass over explosions, ABMs and enemies plus
      * the draw.  Runs one simulation step (advancing the rotation and
@@ -87,7 +95,7 @@ int main(void)
         g_sim.turn5 = (uint8_t)((g_sim.turn5 + 1) % 5);
         g_sim.clock += 4;
         g_sim.end = 0x7FFFFFFFu;
-        for (j = 0; j < 5; ++j) {
+        for (j = 0; j < BENCH_EXP; ++j) {
             g_explosions[j].age = 0;    /* keep the load alive */
         }
         entities_update_explosions();
@@ -128,7 +136,7 @@ int main(void)
         g_sim.turn5 = (uint8_t)((g_sim.turn5 + 1) % 5);
         g_sim.clock += 4;
         g_sim.end = 0x7FFFFFFFu;
-        for (j = 0; j < 5; ++j) {
+        for (j = 0; j < BENCH_EXP; ++j) {
             g_explosions[j].age = 0;    /* keep the load alive */
         }
         entities_update_explosions();

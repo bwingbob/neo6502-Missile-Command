@@ -173,6 +173,12 @@ The rules are the NeoBasic game's:
 
 - Six cities flank one central ABM base. Up to 10 ABMs are loaded at once, with
   30 per wave.
+- At most 8 ABMs are in flight at once — the arcade's own slot count
+  (`LaunchAbm` scans 8 in the rev 3 ROM). On top of that, the arcade's fire
+  budget applies: a press is refused when in-flight + exploding ABMs reach 16,
+  or when total active ordnance (both sides plus explosions, flyers included)
+  reaches 20. A refused press plays the `tweet tweet` chirp, exactly like the
+  arcade's can't-fire sound.
 - ABMs fly at a fixed 12 px per 4 cs simulation tick to the target position
   chosen when fired; their explosions destroy enemies inside the blast.
 - Ballistic missiles score 25; cruise and smart missiles score 125. Unused ABMs
@@ -208,6 +214,28 @@ NeoBASIC. The high score is saved before the screen is shown.
   the 1 KB stack and the `--static-locals` build. The code has no recursion and
   is not reentrant.
 
+### Limits, verified against the arcade (rev 3 ROM)
+
+Checked against the disassembly at
+[6502disassembly.com/va-missile-command](https://6502disassembly.com/va-missile-command/MissileCommand.html):
+
+- **8 in-flight ABM slots** — arcade `LaunchAbm` scans 8; the NeoBasic
+  build's 8 slots match the arcade, not just the frame budget.
+- **8 enemy slots, shared** — the arcade walks 8 ICBM/smart-bomb slots
+  ("up to 8 bombs/ICBMs"); the port's kinds share 8 slots the same way.
+- **20 explosion slots** — the arcade wraps `next_expl_slot` at 19; the
+  NeoBasic build used 10 (a BASIC CPU compromise). The C port carries
+  the arcade's 20, with the same oldest-slot reuse policy.
+- **Arcade fire budget** — a press is refused when in-flight + exploding
+  ABMs reach 16, or when total active ordnance (both sides, explosions,
+  flyers) reaches 20; the NeoBasic build only had the coarser
+  `abm.active >= 8` opt-in guard, which the port keeps alongside the
+  arcade budgets. Refused presses play the `tweet tweet` chirp (the
+  arcade's can't-fire SFX preset is rejected by this firmware).
+- Not ported: the arcade's "nothing to shoot at" rule, which also hides
+  the crosshairs and refuses fire — the existing no-enemy guard covers
+  the common case.
+
 ### Sound (new)
 
 The NeoBasic game is silent. The C build has a four-channel Atari-style sound
@@ -217,7 +245,8 @@ layer (`sounds.c`):
   engine's 100–1200 Hz window),
 - rising ABM launch on channel 1,
 - a `tweet tweet` double chirp on channel 1 when a fire press cannot launch —
-  all 8 ABMs are in flight, or the base is out of ammo,
+  all 8 ABMs are in flight, the base is out of ammo, or the arcade fire budget
+  (16 ABM-related / 20 total ordnance) is exhausted,
 - alternating detonation rumbles on channels 2/3, so overlapping explosions do
   not cut each other off,
 - impact hits, plus short wave-start and game-over jingles.

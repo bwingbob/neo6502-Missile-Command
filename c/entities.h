@@ -3,7 +3,8 @@
  *
  * Phase 5 (port-to-c-plan.md).  Structs mirror the .bsc arrays exactly:
  * 8 enemy slots with a 32-vertex bounded trail ring, 8 ABM slots with 8.8
- * fixed-point velocity and remainder, 10 explosion slots with slot reuse.
+ * fixed-point velocity and remainder, 20 explosion slots with slot reuse
+ * (the .bsc used 10; the arcade's 20 is carried since Phase 12).
  */
 
 #ifndef ENTITIES_H
@@ -52,7 +53,10 @@ typedef struct {
     int16_t  drawn;             /* .bsc exp.drawn (frame drawn, -1 none) */
     uint16_t hit2, dodge2;      /* squared thresholds                    */
     int16_t  lastTick;
-    uint8_t  hadTarget;         /* ended an ABM flight: erase its trail  */
+    uint8_t  hadTarget;         /* ended an ABM flight: erase its trail;
+                                 * also the arcade's exploding-ABM marker
+                                 * for the fire budget (enemy-side
+                                 * explosions leave it clear)          */
     int16_t  tx, ty;
     uint32_t order;             /* .bsc exp.order (creation sequence)    */
 } Explosion;
@@ -66,8 +70,8 @@ void entities_update_explosions(void);
 void entities_update_abms(void);
 void entities_update_enemies(void);
 
-/* .bsc Fire.ABM (lines 968-1024): overload guard, slot search, launch-time
- * 8.8 velocity, ammo decrement. */
+/* .bsc Fire.ABM (lines 968-1024): overload guard, arcade 16/20 fire
+ * budget, slot search, launch-time 8.8 velocity, ammo decrement. */
 void entities_fire_abm(void);
 
 /* .bsc Create.Explosion (lines 1567-1608): allocate or reuse the oldest

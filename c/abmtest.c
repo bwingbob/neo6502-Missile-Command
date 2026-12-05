@@ -42,6 +42,8 @@ int main(void)
     neoCls();
     g_mousePresent = 0;             /* deterministic: no mouse input      */
     g_enemyN = 1;                   /* let the fire guard through         */
+    g_fireGateOff = 1;              /* parity target is the .bsc, which
+                                     * has no arcade 16/20 budget        */
     g_ammoBase = 10;                /* Start.Wave does this in the game   */
     g_sim.last = neoGetTimer32();
 

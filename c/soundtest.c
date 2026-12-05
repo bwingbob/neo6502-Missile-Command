@@ -19,6 +19,10 @@
  *   R=0     all channels silent after sounds_reset()
  *   T=2     fire fails with no ammo: two tweet notes queued on ch 1
  *   Q=2     fire fails with all 8 ABM slots busy: two tweet notes
+ *   B20=2   arcade budget (total ordnance 21 >= 20) refuses: tweets
+ *   B16=2   arcade ABM budget (8 in-flight + 8 exploding ABMs = 16)
+ *           refuses: tweets
+ *   BOK=1   budget clear again: the press launches (whoosh)
  *   DONE
  */
 
@@ -86,6 +90,47 @@ int main(void)
     }
     entities_fire_abm();
     printf("Q=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
+
+    /* Arcade fire budget, with the .bsc guard switched off so the new
+     * gate is what refuses the press.  B20: 8 in-flight ABMs + 8 live
+     * enemies + 5 exploding ICBMs = 21 >= 20 -> refused, tweet. */
+    g_abmOverloadEnabled = 0;
+    sounds_reset();
+    g_ammoBase = 10;
+    g_abmActive = ABM_SLOTS;
+    for (i = 0; i < ABM_SLOTS; ++i) {
+        g_abms[i].alive = 1;
+    }
+    g_enemyN = 8;
+    for (i = 0; i < 5; ++i) {
+        entities_create_explosion((int16_t)(30 + i * 50), 100);
+    }
+    entities_fire_abm();
+    printf("B20=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
+
+    /* B16: ABM budget 8 in-flight + 8 exploding ABMs = 16 -> refused. */
+    sounds_reset();
+    for (i = 0; i < ABM_SLOTS; ++i) {
+        entities_create_explosion((int16_t)(30 + i * 38), 60);
+        g_explosions[g_expNew].hadTarget = 1;
+    }
+    entities_fire_abm();
+    printf("B16=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
+
+    /* Budget clear again: the same press launches (whoosh = 1 note). */
+    sounds_reset();
+    g_abmActive = 0;
+    g_enemyN = 1;
+    for (i = 0; i < ABM_SLOTS; ++i) {
+        g_abms[i].alive = 0;
+    }
+    for (i = 0; i < EXP_SLOTS; ++i) {
+        g_explosions[i].alive = 0;
+    }
+    entities_fire_abm();
+    printf("BOK=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
+
+    g_abmOverloadEnabled = 1;
     sounds_reset();
     printf("DONE");
 
