@@ -1,5 +1,8 @@
 # Build the Missile Command C port from Windows PowerShell.
 #
+# Layout: sources in src/, headers in include/, this script, the .sh twin
+# and the neo6502.cfg linker config in the project root.
+#
 # If cl65.exe is on PATH it is used directly.  Otherwise the script calls
 # build.sh inside WSL (cc65 built in WSL is the common setup on this machine).
 #
@@ -14,13 +17,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$here = $PSScriptRoot
-$root = Split-Path -Parent $here
+$root = $PSScriptRoot
 $skill = Join-Path $root '.opencode\skills\neo6502-c-programming'
 
 $sources = @(
-    'main.c', 'game.c', 'entities.c', 'collide.c', 'input.c',
-    'render.c', 'scenery.c', 'ui.c', 'sounds.c', 'neo6502_api.c'
+    'src\main.c', 'src\game.c', 'src\entities.c', 'src\collide.c', 'src\input.c',
+    'src\render.c', 'src\scenery.c', 'src\ui.c', 'src\sounds.c', 'src\neo6502_api.c'
 )
 
 function Find-NeoRoot {
@@ -40,11 +42,11 @@ if ($NoPackage) { $env:NEO_NO_PACKAGE = '1' }
 $cl65 = Get-Command cl65 -ErrorAction SilentlyContinue
 if (-not $cl65) {
     Write-Host 'cl65.exe not on PATH; delegating to WSL build.sh'
-    $wslHere = (wsl wslpath -a ($here -replace '\\', '/')).Trim()
+    $wslRoot = (wsl wslpath -a ($root -replace '\\', '/')).Trim()
     $envPrefix = ''
     if ($env:NEO_C_ROOT) {
-        $wslRoot = (wsl wslpath -a ($env:NEO_C_ROOT -replace '\\', '/')).Trim()
-        $envPrefix += "NEO_C_ROOT='$wslRoot' "
+        $wslNeo = (wsl wslpath -a ($env:NEO_C_ROOT -replace '\\', '/')).Trim()
+        $envPrefix += "NEO_C_ROOT='$wslNeo' "
     }
     if ($env:NEO_EXECZIP) {
         $wslExec = (wsl wslpath -a ($env:NEO_EXECZIP -replace '\\', '/')).Trim()
@@ -53,7 +55,7 @@ if (-not $cl65) {
     if ($env:MC_EXTRA_FLAGS) {
         $envPrefix += "MC_EXTRA_FLAGS='$($env:MC_EXTRA_FLAGS)' "
     }
-    $wslCmd = "cd '$wslHere' && ${envPrefix}./build.sh"
+    $wslCmd = "cd '$wslRoot' && ${envPrefix}./build.sh"
     if ($NoPackage) { $wslCmd += ' --no-package' }
     wsl bash -lc $wslCmd
     exit $LASTEXITCODE
@@ -71,15 +73,16 @@ if ($env:MC_EXTRA_FLAGS) { $extraArgs = @($env:MC_EXTRA_FLAGS -split '\s+') }
     --lib-path (Join-Path $neoRoot 'Neo6502_nonelib') `
     --lib-path (Join-Path $neoRoot 'Neo6502_libs') `
     -I (Join-Path $neoRoot 'Neo6502inc') `
-    --static-locals -t none -C (Join-Path $here 'neo6502.cfg') -O --cpu 65c02 `
+    -I (Join-Path $root 'include') `
+    --static-locals -t none -C (Join-Path $root 'neo6502.cfg') -O --cpu 65c02 `
     $extraArgs `
-    -m (Join-Path $here 'mc.map') `
-    -o (Join-Path $here 'mc.nee') `
-    ($sources | ForEach-Object { Join-Path $here $_ }) `
+    -m (Join-Path $root 'mc.map') `
+    -o (Join-Path $root 'mc.nee') `
+    ($sources | ForEach-Object { Join-Path $root $_ }) `
     (Join-Path $neoRoot 'Neo6502_libs\api.lib')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "Built $(Join-Path $here 'mc.nee')"
+Write-Host "Built $(Join-Path $root 'mc.nee')"
 if ($NoPackage) { exit 0 }
 
 $execzip = $env:NEO_EXECZIP
@@ -96,11 +99,11 @@ if (-not $execzip -or -not (Test-Path $execzip)) {
     exit 0
 }
 
-Push-Location $here
+Push-Location $root
 try {
     & python $execzip 'mc.nee@800' 'run@800' '-omc.neo'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 finally { Pop-Location }
 
-Write-Host "Packaged $here\mc.neo"
+Write-Host "Packaged $root\mc.neo"

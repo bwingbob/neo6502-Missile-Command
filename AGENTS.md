@@ -1,23 +1,25 @@
 # Project instructions
 
-This is a Neo6502 C project. The game is the C port in `c/` (cc65,
-packaged as `c/mc.neo`); it is the source of truth. The original
-NeoBasic implementation (`missile_command.bsc`) was retired when the
-port completed — it is recoverable from git history (present through
-commit `be5ca2f`) and is not part of the build.
+This is a Neo6502 C project. The game is the C port (cc65, packaged as
+`mc.neo` at the project root): sources in `src/`, headers in `include/`,
+verification harnesses in `tests/`, build scripts at the project root.
+That build is the source of truth. The original NeoBasic implementation
+(`missile_command.bsc`) was retired when the port completed — it is
+recoverable from git history (present through commit `be5ca2f`) and is
+not part of the build.
 
-- For any C task (editing `c/*.c/.h`, building, running, harness
-  verification), call the `skill` tool with id `neo6502-c-programming`
-  before writing or reviewing code. Follow its routing table and
-  verification checklist.
+- For any C task (editing `src/*.c`/`include/*.h`, building, running,
+  harness verification), call the `skill` tool with id
+  `neo6502-c-programming` before writing or reviewing code. Follow its
+  routing table and verification checklist.
 - Build from the project root with:
-  `wsl -e bash -lc 'cd /mnt/t/bobwi/Projects/neo_missle_cmd/c && ./build.sh'`
-  or `c\build.ps1` on Windows. A change is not done until the build
+  `wsl -e bash -lc 'cd /mnt/t/bobwi/Projects/neo_missle_cmd && ./build.sh'`
+  or `build.ps1` on Windows. A change is not done until the build
   exits 0.
 - Run from a fresh emulator with
-  `T:\bobwi\Projects\neo6502\neo.exe c\mc.neo keys` from the project
-  root (or `neo c/mc.neo keys` once the emulator is on PATH; see
-  `c/README.md`).
+  `T:\bobwi\Projects\neo6502\neo.exe mc.neo keys` from the project
+  root (or `neo mc.neo keys` once the emulator is on PATH; see
+  `docs/README.md`).
 - Keep several seconds between emulator launches. Rapid back-to-back
   relaunches intermittently start with a never-rendered (black) window
   and die later with 0xC0000005 inside the emulator's sprite
@@ -27,8 +29,8 @@ commit `be5ca2f`) and is not part of the build.
   `.opencode/skills/neo6502-c-programming/scripts/neo_c_smoke.ps1`.
   Do not pipe program input to emulator stdin.
 - After every source edit, rebuild and re-run the affected harness
-  smoke (`c/*test.c` build via `build_harness`-style source swaps;
-  expectations per `c/README.md`) before reporting success. Flag
+  smoke (`tests/*.c` built with `./build_harness.sh <name>`;
+  expectations per `docs/README.md`) before reporting success. Flag
   unverified claims instead of guessing.
 - Emulator storage is the project `storage/` directory; put data files
   there and test file I/O there. Harnesses that reach game over
@@ -39,5 +41,5 @@ commit `be5ca2f`) and is not part of the build.
   them.
 - The sprite bank (`storage/graphics.gfx`) is generated:
   `gfx_src/make_sprites.py` + `makeimg` (the first 14 sprites stay
-  byte-stable). The ground-scene art is drawn in `c/render.c` from the
-  measured capture bitmaps.
+  byte-stable). The ground-scene art is drawn in `src/render.c` from
+  the measured capture bitmaps.

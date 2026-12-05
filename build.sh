@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Build the Missile Command C port and package it as mc.neo.
 #
+# Layout: sources in src/, headers in include/, this script and the
+# neo6502.cfg linker config in the project root.
+#
 # Requirements:
 #   - cc65 (cl65) on PATH, in /tmp/neocskill/cc65/bin, or set CL65
 #   - PeteGollan's Neo6502-programs checkout (see the skill's setup-upstream
@@ -11,8 +14,7 @@
 
 set -euo pipefail
 
-HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd -- "$HERE/.." && pwd)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP="mc"
 PACKAGE=1
 
@@ -20,7 +22,7 @@ while (($#)); do
     case "$1" in
         --no-package) PACKAGE=0; shift ;;
         -h|--help)
-            sed -n '2,14p' "$0"
+            sed -n '2,15p' "$0"
             exit 0
             ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -28,16 +30,16 @@ while (($#)); do
 done
 
 SOURCES=(
-    main.c
-    game.c
-    entities.c
-    collide.c
-    input.c
-    render.c
-    scenery.c
-    ui.c
-    sounds.c
-    neo6502_api.c
+    src/main.c
+    src/game.c
+    src/entities.c
+    src/collide.c
+    src/input.c
+    src/render.c
+    src/scenery.c
+    src/ui.c
+    src/sounds.c
+    src/neo6502_api.c
 )
 
 # MC_EXTRA_FLAGS adds verbatim compiler flags (e.g. "-DMC_PROFILE -DMC_DEBUG").
@@ -114,28 +116,24 @@ if [[ -d "$CL65DIR/share/cc65/include" ]]; then
     export CA65_INC="$CL65DIR/share/cc65/asminc"
 fi
 
-SRC=()
-for s in "${SOURCES[@]}"; do
-    SRC+=("$HERE/$s")
-done
-
 echo "Using upstream: $ROOTRUNTIME"
 "$CL65BIN" \
     --lib-path "$ROOTRUNTIME/Neo6502_nonelib" \
     --lib-path "$ROOTRUNTIME/Neo6502_libs" \
     -I "$ROOTRUNTIME/Neo6502inc" \
+    -I "$ROOT/include" \
     --static-locals \
     -t none \
-    -C "$HERE/neo6502.cfg" \
+    -C "$ROOT/neo6502.cfg" \
     -O \
     --cpu 65c02 \
     "${CFLAGS_EXTRA[@]}" \
-    -m "$HERE/$APP.map" \
-    -o "$HERE/$APP.nee" \
-    "${SRC[@]}" \
+    -m "$ROOT/$APP.map" \
+    -o "$ROOT/$APP.nee" \
+    "${SOURCES[@]}" \
     "$ROOTRUNTIME/Neo6502_libs/api.lib"
 
-echo "Built $HERE/$APP.nee"
+echo "Built $ROOT/$APP.nee"
 
 if ((PACKAGE == 0)); then
     exit 0
@@ -158,5 +156,5 @@ if [[ -z "$EXECZIP" || ! -f "$EXECZIP" ]]; then
     exit 0
 fi
 
-( cd "$HERE" && python3 "$EXECZIP" "$APP.nee@800" run@800 -o"$APP.neo" )
-echo "Packaged $HERE/$APP.neo"
+( cd "$ROOT" && python3 "$EXECZIP" "$APP.nee@800" run@800 -o"$APP.neo" )
+echo "Packaged $ROOT/$APP.neo"

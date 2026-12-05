@@ -1,8 +1,9 @@
 # Missile Command (Neo6502, C)
 
 The Neo6502 version of Atari's Missile Command, written in C with
-[cc65](https://cc65.github.io/). The game lives in [`c/`](c/README.md) —
-that build is the project's source of truth.
+[cc65](https://cc65.github.io/). Sources in `src/`, headers in
+`include/`, verification harnesses in `tests/`; that build is the
+project's source of truth.
 
 The project began as a NeoBasic recreation of the Atari 2600 version and
 was ported to C phase-by-phase (each phase verified against the BASIC
@@ -29,32 +30,36 @@ original *arcade* ROM rather than the BASIC game.
   whoosh.
 - Game over asks `PLAY AGAIN (Y/N)?` — clicks cannot restart by accident.
 
-See [`c/README.md`](c/README.md) for the complete gameplay rules,
+See [`docs/README.md`](docs/README.md) for the complete gameplay rules,
 controls, build/run instructions, the verification harnesses, and the
 differences from the original BASIC build.
 
 ## Build and run
 
 ```sh
-cd c
 ./build.sh          # Linux/WSL   (.\build.ps1 on Windows)
 ```
 
-then, from the project root:
+then:
 
 ```sh
-neo c/mc.neo keys
+neo mc.neo keys
 ```
 
 `keys` lets the program receive `ESC`. The emulator's storage maps to the
 repository `storage/` directory (that is where `graphics.gfx` and the
 high score live). Full prerequisites, paths, and troubleshooting are in
-[`c/README.md`](c/README.md).
+[`docs/README.md`](docs/README.md).
 
 ## Files
 
-- `c/` — the game: sources, build scripts, verification harnesses
-  (see `c/README.md`)
+- `src/` — the game's C sources
+- `include/` — the game's headers
+- `tests/` — the standalone verification harnesses (`*test.c` and the
+  pixel/cost probes)
+- `build.sh`, `build.ps1`, `build_harness.sh`, `neo6502.cfg` — build
+  scripts and the cc65 linker config (project root)
+- `docs/README.md` — the full build/dev/harness documentation
 - `gfx_src/` — sprite bank generator (`make_sprites.py` + `makeimg`)
   and the arcade capture (`atari000.avi`, untracked) the art was
   measured from

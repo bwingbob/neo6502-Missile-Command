@@ -1,7 +1,0 @@
-# Build and run artefacts
-*.o
-*.nee
-*.neo
-*.map
-*.lst
-*.s

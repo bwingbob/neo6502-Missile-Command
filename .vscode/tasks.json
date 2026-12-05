@@ -10,11 +10,11 @@
       "label": "C: build",
       "type": "shell",
       "command": ".\\build.ps1",
-      "options": { "cwd": "${workspaceFolder}/c" },
+      "options": { "cwd": "${workspaceFolder}" },
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": {
         "owner": "cc65",
-        "fileLocation": ["relative", "${workspaceFolder}/c"],
+        "fileLocation": ["relative", "${workspaceFolder}"],
         "pattern": [
           {
             "regexp": "^(.*)\\((\\d+)\\):\\s*(Error|Warning):\\s*(.*)$",
@@ -30,8 +30,8 @@
       "label": "C: build (no package)",
       "type": "shell",
       "command": ".\\build.ps1 -NoPackage",
-      "options": { "cwd": "${workspaceFolder}/c" },
-      "problemMatcher": { "owner": "cc65", "fileLocation": ["relative", "${workspaceFolder}/c"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": { "owner": "cc65", "fileLocation": ["relative", "${workspaceFolder}"],
         "pattern": [{ "regexp": "^(.*)\\((\\d+)\\):\\s*(Error|Warning):\\s*(.*)$",
                       "file": 1, "line": 2, "severity": 3, "message": 4 }] }
     },
@@ -40,8 +40,8 @@
       "detail": "Adds -DMC_PROFILE: frame/pass timings flushed to storage/PROFILE.DAT.",
       "type": "shell",
       "command": "$env:MC_EXTRA_FLAGS='-DMC_PROFILE'; .\\build.ps1",
-      "options": { "cwd": "${workspaceFolder}/c" },
-      "problemMatcher": { "owner": "cc65", "fileLocation": ["relative", "${workspaceFolder}/c"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": { "owner": "cc65", "fileLocation": ["relative", "${workspaceFolder}"],
         "pattern": [{ "regexp": "^(.*)\\((\\d+)\\):\\s*(Error|Warning):\\s*(.*)$",
                       "file": 1, "line": 2, "severity": 3, "message": 4 }] }
     },
@@ -50,8 +50,8 @@
       "detail": "Adds -DMC_DEBUG: prints scene pixel probes for the smoke check.",
       "type": "shell",
       "command": "$env:MC_EXTRA_FLAGS='-DMC_DEBUG'; .\\build.ps1",
-      "options": { "cwd": "${workspaceFolder}/c" },
-      "problemMatcher": { "owner": "cc65", "fileLocation": ["relative", "${workspaceFolder}/c"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": { "owner": "cc65", "fileLocation": ["relative", "${workspaceFolder}"],
         "pattern": [{ "regexp": "^(.*)\\((\\d+)\\):\\s*(Error|Warning):\\s*(.*)$",
                       "file": 1, "line": 2, "severity": 3, "message": 4 }] }
     },
@@ -59,14 +59,14 @@
       "label": "C: run emulator",
       "detail": "Starts mc.neo in a fresh emulator; close the window when done.",
       "type": "shell",
-      "command": "& 'T:\\bobwi\\Projects\\neo6502\\neo.exe' 'c\\mc.neo' 'keys'",
+      "command": "& 'T:\\bobwi\\Projects\\neo6502\\neo.exe' 'mc.neo' 'keys'",
       "problemMatcher": []
     },
     {
       "label": "C: smoke",
       "detail": "Scripted screenshot decode; adjust -Expect per phase.",
       "type": "shell",
-      "command": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& '.opencode\\skills\\neo6502-c-programming\\scripts\\neo_c_smoke.ps1' 'c\\mc.neo' -Expect 'MISSILE COMMAND','PRESS Z OR CLICK' -Key z -Fg '255,241,232' -Storage 'T:\\bobwi\\Projects\\neo_missle_cmd\\storage'\"",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& '.opencode\\skills\\neo6502-c-programming\\scripts\\neo_c_smoke.ps1' 'mc.neo' -Expect 'MISSILE COMMAND','PRESS Z OR CLICK' -Key z -Fg '255,241,232' -Storage 'T:\\bobwi\\Projects\\neo_missle_cmd\\storage'\"",
       "problemMatcher": []
     }
   ]

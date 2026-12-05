@@ -1,10 +1,13 @@
 # Missile Command: NeoBasic → C (cc65) Port Plan
 
 > **Status: COMPLETE — and superseded as the source of truth.**  The C
-> port in `c/` is now the project's source of truth; the NeoBasic
+> port (sources `src/`, headers `include/`, harnesses `tests/`) is now
+> the project's source of truth; the NeoBasic
 > original (`missile_command.bsc`) was retired when the port finished
 > and is recoverable from git history (present through commit
-> `be5ca2f`).  This document is the port record.  Statements below that
+> `be5ca2f`).  This document is the port record; `c/` path references
+> below are historical (the layout moved to `src/`, `include/`,
+> `tests/`, and root build scripts).  Statements below that
 > call `missile_command.bsc` "the behavioural source of truth" describe
 > the porting phases as they were run, not the current state.
 

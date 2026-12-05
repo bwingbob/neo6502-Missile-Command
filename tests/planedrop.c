@@ -31,7 +31,7 @@
 
 /* Pull in the real game flow (statics included); main is renamed. */
 #define main game_main_unused
-#include "main.c"
+#include "../src/main.c"
 #undef main
 
 static FILE *logf;

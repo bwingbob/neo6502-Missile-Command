@@ -37,7 +37,7 @@ that now follow the original *arcade* ROM rather than the BASIC game.
 | PeteGollan `Neo6502-programs` | `crt0.o`, `none.lib`, `api.lib`, headers | Vendored at `.opencode/skills/neo6502-c-programming/vendor/Neo6502-programs`; fetch it with the setup script below. |
 | Python 3 + `exec.zip` | Package `mc.nee` into `mc.neo` | Auto-found in `../neo6502/exec.zip` or `~/Documents/neo6502/exec.zip`; override with `NEO_EXECZIP`. |
 | `neo` emulator | Run the packaged program | The Neo6502 emulator (`neo.exe` on Windows), **not** the unrelated `neo-cli` package. Either on `PATH` or invoked by full path. |
-| `../storage/graphics.gfx` | Sprite bank (crosshair, flyers, smart heads) | Present in the repository; must be the current 17-sprite bank. |
+| `storage/graphics.gfx` | Sprite bank (crosshair, flyers, smart heads) | Present in the repository; must be the current 17-sprite bank. |
 
 Fetch the cc65 runtime once:
 
@@ -57,7 +57,8 @@ The skill's toolchain reference explains installing cc65 itself:
 
 ## Build
 
-From `c/`:
+From the project root (the build scripts, the neo6502.cfg linker
+config, and the packaged mc.neo all live there):
 
 ```sh
 ./build.sh              # Linux or WSL
@@ -73,8 +74,8 @@ The build links these sources with
 `--static-locals -t none -C neo6502.cfg -O --cpu 65c02`:
 
 ```text
-main.c game.c entities.c collide.c input.c render.c
-scenery.c ui.c sounds.c neo6502_api.c
+src/main.c src/game.c src/entities.c src/collide.c src/input.c
+src/render.c src/scenery.c src/ui.c src/sounds.c src/neo6502_api.c
 ```
 
 and produces:
@@ -116,18 +117,16 @@ Run from the **project root** so the emulator's storage maps to the repository
 `storage/` directory. In PowerShell:
 
 ```powershell
-& 'T:\bobwi\Projects\neo6502\neo.exe' 'c\mc.neo' 'keys'
+& 'T:\bobwi\Projects\neo6502\neo.exe' 'mc.neo' 'keys'
 ```
 
 If the emulator directory is on `PATH`, the shorter form works:
 
 ```sh
-neo c/mc.neo keys
+neo mc.neo keys
 ```
 
-Note the program path: from the project root it is `c/mc.neo` (or `c\mc.neo`);
-after `cd c` it is `mc.neo`. `neo mc.neo keys` from the project root will not
-find the file.
+The packaged `mc.neo` sits in the project root next to the build scripts.
 
 `keys` is an emulator loader argument that lets the program receive `ESC`
 (without it, a bare `ESC` closes the emulator; `Ctrl+ESC` still does).
@@ -143,17 +142,17 @@ $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     'Path', "$userPath;$emulator", 'User')
 ```
 
-Close and reopen the terminal, then `neo c/mc.neo keys` works from the project
+Close and reopen the terminal, then `neo mc.neo keys` works from the project
 root.
 
 If the emulator cannot see the repository storage, pass it:
 
 ```sh
-neo path:storage c/mc.neo keys
+neo path:storage mc.neo keys
 ```
 
 The game loads `graphics.gfx` from the emulator storage root. The current
-`../storage/graphics.gfx` contains 17 sprites and is required for the flyers and
+`storage/graphics.gfx` contains 17 sprites and is required for the flyers and
 smart-missile heads. The high score is read from and written to `HIGS` in the
 same storage directory (plain text, compatible with the NeoBasic build).
 `BLIT.ENABLE` in storage keeps the cached-scenery fast path enabled.
@@ -412,18 +411,18 @@ BASIC-only infrastructure is intentionally absent:
 
 Two art sources feed the look:
 
-- **Sprite bank** (`graphics.gfx`, from `../gfx_src/make_sprites.py` +
+- **Sprite bank** (`graphics.gfx`, from `gfx_src/make_sprites.py` +
   `makeimg.zip`): the 16×16 sprites — crosshair `$80`, jet `$8E`, saucer
   `$8F`, smart-missile head `$90` (17 sprites, 2432 bytes). The first 14
   sprites are byte-identical to the original bank. The jet and saucer are
   magenta and were measured from the user-provided capture
-  `../gfx_src/atari000.avi`: the jet flies left-to-right from 0 s (the
+  `gfx_src/atari000.avi`: the jet flies left-to-right from 0 s (the
   sprite flip handles right-to-left passes), and the saucer is a symmetric
   spoked starburst drifting right-to-left from 15 s. To change the bank,
   edit `make_sprites.py`, re-run it followed by `makeimg`, and copy the
-  result into `../storage/graphics.gfx`.
+  result into `storage/graphics.gfx`.
 - **Ground scene** (bitmap primitives in `render.c`, measured from the
-  capture's frame 0 with `../gfx_src/cityscan3.py`; capture maps to our
+  capture's frame 0 with `gfx_src/cityscan3.py`; capture maps to our
   screen at −8 x, −4 y): a 6-row blue ground band (our rows 206–211, the
   arcade's 210–215), six identical green city skylines (24 px wide, rows
   198–207, sitting on the band), and the central battery as a stepped blue
@@ -445,23 +444,24 @@ the firmware's fixed palette.
 
 | File | Responsibility |
 |------|----------------|
-| `main.c` | Entry point, main loop, wave/game flow, high score, build flags. |
-| `game.h`, `game.c` | Constants, entity structs, shared game state. |
-| `entities.c/.h` | Enemies, ABMs, explosions, splits, dodge, flyers, smart heads. |
-| `collide.c/.h` | Explosion-centric collision kernel and hit/impact calls. |
-| `input.c/.h` | Mouse aim, held keys, fire/quit. |
-| `render.c/.h` | Trails, explosions, scenery, status, crosshair, deferred redraw. |
-| `scenery.c/.h` | Blitter cache capture/patch and scenery-band restore. |
-| `ui.c/.h` | Title, wave intro/bonus, game over screens. |
-| `sounds.c/.h` | Four-channel Atari-style sound design. |
-| `neo6502_api.c/.h` | Typed firmware API wrappers (from the skill starter). |
-| `neo6502.cfg` | cc65 linker configuration for the Neo6502. |
-| `build.sh`, `build.ps1` | Linux/WSL and Windows build + packaging. |
+| `src/main.c` | Entry point, main loop, wave/game flow, high score, build flags. |
+| `include/game.h`, `src/game.c` | Constants, entity structs, shared game state. |
+| `src/entities.c`, `include/entities.h` | Enemies, ABMs, explosions, splits, dodge, flyers, smart heads. |
+| `src/collide.c`, `include/collide.h` | Explosion-centric collision kernel and hit/impact calls. |
+| `src/input.c`, `include/input.h` | Mouse aim, held keys, fire/quit. |
+| `src/render.c`, `include/render.h` | Trails, explosions, scenery, status, crosshair, deferred redraw. |
+| `src/scenery.c`, `include/scenery.h` | Blitter cache capture/patch and scenery-band restore. |
+| `src/ui.c`, `include/ui.h` | Title, wave intro/bonus, game over screens. |
+| `src/sounds.c`, `include/sounds.h` | Four-channel Atari-style sound design. |
+| `src/neo6502_api.c`, `include/neo6502_api.h` | Typed firmware API wrappers (from the skill starter). |
+| `neo6502.cfg` | cc65 linker configuration for the Neo6502 (project root). |
+| `build.sh`, `build.ps1`, `build_harness.sh` | Linux/WSL and Windows build + packaging; harness builder (all at the project root). |
 
-The `*test.c` files are standalone verification harnesses. They are **not** in
+The `tests/*test.c` files (and the pixel/cost probes) are standalone verification
+harnesses. They are **not** in
 the build's source list and cost nothing in `mc.neo`; each has its own
-`main()` and is built by swapping the `SOURCES` entry (or calling `cl65`
-directly). Results that must survive a screen transition are written under
+`main()` and is built with `./build_harness.sh <name>` from the project
+root (the three flow harnesses pull in `../src/main.c` textually). Results that must survive a screen transition are written under
 `storage/`.
 
 | Harness | Verifies |
@@ -490,7 +490,7 @@ Use the Windows smoke script for a scripted emulator run and screenshot decode:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -Command "& `
   '.opencode\skills\neo6502-c-programming\scripts\neo_c_smoke.ps1' `
-  'c\mc.neo' -Expect 'MISSILE COMMAND','PRESS Z OR CLICK' -Key z `
+  'mc.neo' -Expect 'MISSILE COMMAND','PRESS Z OR CLICK' -Key z `
   -Fg '255,241,232' -Storage (Join-Path (Get-Location) 'storage')"
 ```
 

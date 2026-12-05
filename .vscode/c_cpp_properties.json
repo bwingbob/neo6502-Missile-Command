@@ -4,7 +4,7 @@
     {
       "name": "cc65 (vendor runtime)",
       "includePath": [
-        "${workspaceFolder}/c",
+        "${workspaceFolder}/include",
         "${workspaceFolder}/.opencode/skills/neo6502-c-programming/vendor/Neo6502-programs/Neo6502inc"
       ],
       "defines": [
