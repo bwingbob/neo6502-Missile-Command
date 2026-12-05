@@ -26,6 +26,8 @@ typedef struct {
     int16_t  drawnX, drawnY;    /* incremental head draw state           */
     int16_t  drawnImg;          /* .bsc enemy.drawnimg ($84+kind, -999)  */
     uint8_t  vtxN;              /* trail ring count (0..TRAIL_VERTS)     */
+    int16_t  vtx[TRAIL_VERTS];  /* bend points (.bsc enemy.vtx(n,j))     */
+    int16_t  vty[TRAIL_VERTS];
     uint8_t  zone;              /* unused in C (see game.h); kept for map */
 } Enemy;
 
@@ -75,10 +77,17 @@ void entities_create_explosion(int16_t x, int16_t y);
 /* .bsc Request.Redraw (lines 1820-1826). */
 void entities_request_redraw(void);
 
-/* .bsc Destroy.Enemy (lines 1368-1386): the 5b parity oracle only needs
- * the alive flag; the full side effects (zone removal, trail clearing,
- * score, bonus cities, chain explosion, wave.resolved) land with 5c. */
+/* .bsc Destroy.Enemy (lines 1368-1386): the full side effects - zone
+ * removal (skipped: no zones in C), trail clearing, score, bonus cities,
+ * chain explosion, wave.resolved. */
 void entities_destroy_enemy(uint8_t n);
+
+/* Deterministic body of .bsc Spawn.Enemy (lines 1025-1094): fill slot i
+ * from (kind, target, tx, x, y) with launch velocity from the wave speed
+ * formula.  The rand-driven wrapper (spawn timing, target choice, spawn x)
+ * is not parity-compared. */
+void entities_spawn_enemy_at(uint8_t i, uint8_t kind, uint8_t target,
+                             int16_t tx, int16_t x, int16_t y);
 
 /* .bsc Clear.Explosion.Area (lines 1920-1953): erase an explosion's painted
  * area and restore scenery.  Real since 5b. */

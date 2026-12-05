@@ -1,0 +1,420 @@
+'
+' eneref.bsc - Phase 5c oracle: enemy kernel + explosion kernel + the
+' Destroy/Impact/City/Base/Cities side effects, mirroring c/enetest.c
+' line by line.  The rand-driven spawn wrapper is not modelled (the
+' harness disables it); seeds go through the real launch math.
+'
+dim evx(7),evy(7),epx(7),epy(7),eprx(7),epry(7),elast(7),eal(7)
+dim ekind(7),etgt(7),esx(7),esy(7),evn(7),edod(7),edrawn(7)
+dim evtx(7,31),evty(7,31)
+dim xa(9),ya(9),age(9),rad(9),al(9),st(9),ht(9),ht2(9),dg(9),dg2(9)
+dim lst(9),hst(9),txa(9),tya(9),ord(9)
+dim was(7),wase(9)
+dim cit(5),cx(5)
+cx(0) = 35
+cx(1) = 75
+cx(2) = 115
+cx(3) = 205
+cx(4) = 245
+cx(5) = 285
+bi$ = ""
+de$ = ""
+ev$ = ""
+' game state
+wv = 12
+mult = 2
+sc = 0
+amb = 10
+ars = 20
+bht = 0
+mirv = false
+gover = false
+en = 0
+res = 0
+spares = 0
+bonusat = 10000
+nsp = 999999
+for i = 0 to 5
+    cit(i) = true
+next
+' --- seeds: kind,target,tx,x (y = -6) ---
+data 0,1,75,100, 0,6,160,160, 2,3,205,60, 0,4,245,8
+for i = 0 to 3
+    read k,t,tx,xx
+    call IniEnemy(i,k,t,tx,xx,-6)
+    cursor 0,i
+    print "S";i;" ";epx(i);",";epy(i);" ";evx(i);",";evy(i)
+next
+parity = 0
+turn = 0
+turn5 = 0
+clockv = 0
+' --- frame loop ---
+for f = 1 to 48
+    if f = 2 then call CreaExp(110,40)
+    if f = 20 then call CreaExp(103,79)
+    for i = 0 to 7
+        was(i) = eal(i)
+    next
+    for i = 0 to 9
+        wase(i) = al(i)
+    next
+    parity = parity^1
+    turn = turn+1
+    if turn > 3 then turn = 0
+    turn5 = turn5+1
+    if turn5 > 4 then turn5 = 0
+    clockv = clockv+4
+    call UpdExp()
+    call UpdEn()
+    for i = 0 to 7
+        if eal(i) = false
+            if was(i) = true then de$ = de$+" "+str$(f)+":"+str$(i)
+        endif
+        if eal(i) = true
+            if was(i) = false then bi$ = bi$+" "+str$(f)+":"+str$(i)
+        endif
+    next
+    if (f = 16) | (f = 32) | (f = 48)
+        row = 2+(f\16)*2
+        cursor 0,row
+        print "C";f;"a 0:";epx(0);",";epy(0);",";evn(0);",";-eal(0);" ";evx(0);",";evy(0);" 1:";epx(1);",";epy(1);",";evn(1);",";-eal(1);" ";evx(1);",";evy(1)
+        cursor 0,row+1
+        print "C";f;"b 2:";epx(2);",";epy(2);",";evn(2);",";-eal(2);" ";evx(2);",";evy(2);" 3:";epx(3);",";epy(3);",";evn(3);",";-eal(3);" ";evx(3);",";evy(3)
+    endif
+next
+cm$ = ""
+for i = 0 to 5
+    if cit(i) then cm$ = cm$+chr$(48+i) else cm$ = cm$+"-"
+next
+cursor 0,16
+print "B";bi$
+cursor 0,17
+print "D";de$
+cursor 0,18
+print "E";ev$
+cursor 0,19
+print "F s=";sc;" c=";cm$;" am=";amb;"/";ars;" bt=";bht;" ms=";-mirv;" go=";-gover
+cursor 0,20
+print "DONE"
+while true
+wend
+
+proc IniEnemy(i,k,t,tx,xx,yy)
+    local d,spd
+    d = sqr((tx-xx)*(tx-xx)+(206-yy)*(206-yy))
+    if d < 1 then d = 1
+    spd = int((0.9+wv*0.12)*256)
+    if spd > 819 then spd = 819
+    epx(i) = xx
+    epy(i) = yy
+    esx(i) = xx
+    esy(i) = yy
+    evn(i) = 0
+    call AddVtx(i)
+    ekind(i) = k
+    etgt(i) = t
+    evx(i) = int((tx-xx)/d*spd)
+    evy(i) = int((206-yy)/d*spd)
+    eprx(i) = 0
+    epry(i) = 0
+    edrawn(i) = -1
+    elast(i) = clockv
+    edod(i) = 0
+    eal(i) = true
+    en = en+1
+endproc
+
+proc AddVtx(n)
+    local c,dup
+    c = evn(n)
+    dup = false
+    if c > 0
+        if evtx(n,c-1) = epx(n)
+            if evty(n,c-1) = epy(n) then dup = true
+        endif
+    endif
+    if dup = false
+        if c < 32
+            evtx(n,c) = epx(n)
+            evty(n,c) = epy(n)
+            evn(n) = c+1
+        endif
+    endif
+endproc
+
+proc Dodg(n)
+    local j,turn,dx,dy,d2
+    turn = false
+    for j = 0 to 9
+        if al(j)
+            dx = epx(n)-xa(j)
+            if (dx >= -dg(j)) & (dx <= dg(j))
+                dy = epy(n)-ya(j)
+                d2 = dx*dx+dy*dy
+                if d2 <= dg2(j) then turn = true
+            endif
+        endif
+    next
+    if turn
+        evx(n) = -evx(n)
+        call AddVtx(n)
+    endif
+endproc
+proc Split(n)
+    local i,count,t,tx
+    count = 0
+    for i = 0 to 7
+        if (eal(i) = false) & (count < 3)
+            t = (etgt(n)+1+count*2)%7
+            if t < 6
+                if cit(t) = false then t = 6
+            endif
+            if t < 6
+                tx = cx(t)
+            else
+                tx = 160
+            endif
+            call IniEnemy(i,0,t,tx,epx(n),epy(n))
+            res = res+1
+            count = count+1
+        endif
+    next
+    if count > 0
+        ev$ = ev$+" "+str$(clockv\4)+"S"+str$(n)
+        mirv = true
+    endif
+endproc
+
+proc UpdEn()
+    local k,n,i,steps,rv,q
+    if clockv >= nsp then call Spawn()
+    for k = 0 to 3
+        n = k+turn
+        if n > 3 then n = n-4
+        i = n*2+parity
+        if eal(i)
+            steps = clockv-elast(i)
+            if steps < 1 then steps = 1
+            if steps > 4 then steps = 4
+            elast(i) = clockv
+            if ekind(i) = 2 then call Dodg(i)
+            ox = epx(i)
+            oy = epy(i)
+            rv = eprx(i)+evx(i)*steps
+            q = rv\256
+            epx(i) = epx(i)+q
+            eprx(i) = rv-q*256
+            rv = epry(i)+evy(i)*steps
+            q = rv\256
+            epy(i) = epy(i)+q
+            epry(i) = rv-q*256
+            if epx(i) < 4
+                epx(i) = 4
+                if evx(i) < 0
+                    evx(i) = -evx(i)
+                    call AddVtx(i)
+                endif
+            endif
+            if epx(i) > 316
+                epx(i) = 316
+                if evx(i) > 0
+                    evx(i) = -evx(i)
+                    call AddVtx(i)
+                endif
+            endif
+            if epy(i) >= 206 then call ImpEn(i)
+            if eal(i)
+                if (wv >= 2) & (mirv = false) & (ekind(i) = 0)
+                    if (epy(i) >= 100) & (epy(i) < 160) & (en <= 6) then call Split(i)
+                endif
+            endif
+        endif
+    next
+endproc
+
+proc Spawn()
+    ' rand path disabled in the harness: nsp never reached; kept for
+    ' completeness but unreachable here.
+endproc
+
+proc CreaExp(x,y)
+    local i,found,nw,oldest
+    found = false
+    nw = -1
+    for i = 0 to 9
+        if found = false
+            if al(i) = false
+                nw = i
+                found = true
+            endif
+        endif
+    next
+    if found = false
+        oldest = 0
+        for i = 1 to 9
+            if ord(i) < ord(oldest) then oldest = i
+        next
+        al(oldest) = false
+        call Park(oldest)
+        nw = oldest
+    endif
+    i = nw
+    al(i) = true
+    hst(i) = false
+    txa(i) = x
+    tya(i) = y
+    xa(i) = x
+    ya(i) = y
+    age(i) = 0
+    rad(i) = 4
+    ht(i) = 7
+    ht2(i) = 49
+    dg(i) = 14
+    dg2(i) = 196
+    st(i) = 1
+    lst(i) = clockv
+    ser = ser+1
+    ord(i) = ser
+    st(i) = 1
+endproc
+
+proc Park(n)
+    st(n) = -1
+endproc
+
+proc UpdExp()
+    local k,n,i,steps,r,stage
+    for k = 0 to 4
+        n = k+turn5
+        if n > 4 then n = n-5
+        i = n*2+parity
+        if al(i)
+            steps = clockv-lst(i)
+            if steps < 1 then steps = 1
+            if steps > 4 then steps = 4
+            lst(i) = clockv
+            age(i) = age(i)+steps
+            if age(i) <= 10
+                rad(i) = 4+age(i)
+            else
+                rad(i) = 14-(age(i)-10)*5\9
+                if rad(i) < 1 then rad(i) = 1
+            endif
+            r = rad(i)+3
+            ht(i) = r
+            ht2(i) = r*r
+            r = rad(i)+10
+            dg(i) = r
+            dg2(i) = r*r
+            if age(i) > 36
+                al(i) = false
+                call Park(i)
+            else
+                stage = rad(i)\4
+                if stage < 1 then stage = 1
+                if stage <> st(i)
+                    if stage > st(i) then st(i) = stage
+                endif
+                call HitEn(i)
+            endif
+        endif
+    next
+    if bht > 0
+        bht = bht-1
+        if bht = 0 then bht = 0
+    endif
+endproc
+
+proc HitEn(j)
+    local e,dx,dy,d2,h,h2
+    if ya(j) < 200
+        h = ht(j)
+        h2 = ht2(j)
+        for e = 0 to 7
+            if eal(e)
+                dx = epx(e)-xa(j)
+                if (dx >= -h) & (dx <= h)
+                    dy = epy(e)-ya(j)
+                    d2 = dx*dx+dy*dy
+                    if d2 <= h2 then call DestEn(e)
+                endif
+            endif
+        next
+    endif
+endproc
+
+proc DestEn(n)
+    local pts
+    if eal(n)
+        ev$ = ev$+" "+str$(clockv\4)+"K"+str$(n)
+        eal(n) = false
+        en = en-1
+        if ekind(n) = 0
+            pts = 25
+        else
+            pts = 125
+        endif
+        sc = sc+pts*mult
+        call Awd()
+        call CreaExp(epx(n),epy(n))
+        res = res+1
+        call Park2(n)
+    endif
+endproc
+
+proc Park2(n)
+    edod(n) = 0
+endproc
+
+proc ImpEn(n)
+    local t
+    ev$ = ev$+" "+str$(clockv\4)+"I"+str$(n)
+    eal(n) = false
+    en = en-1
+    res = res+1
+    t = etgt(n)
+    if t < 6
+        if cit(t) then call DestCity(t)
+    else
+        call HitBase()
+    endif
+    call CreaExp(epx(n),206-4)
+    call Park2(n)
+endproc
+
+proc DestCity(n)
+    cit(n) = false
+    if spares > 0
+        spares = spares-1
+        cit(n) = true
+    endif
+    call ChkCit()
+endproc
+
+proc HitBase()
+    amb = 0
+    if ars >= 10
+        amb = 10
+        ars = ars-10
+    endif
+    bht = 15
+endproc
+
+proc ChkCit()
+    local i,alive
+    alive = 0
+    for i = 0 to 5
+        if cit(i) then alive = alive+1
+    next
+    if alive = 0
+        if spares = 0 then gover = true
+    endif
+endproc
+
+proc Awd()
+    while sc >= bonusat
+        spares = spares+1
+        bonusat = bonusat+10000
+    wend
+endproc

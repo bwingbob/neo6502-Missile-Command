@@ -22,6 +22,10 @@
 #include "scenery.h"
 #include "input.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
 Enemy      g_enemies[MAX_ENEMIES];
 Abm        g_abms[ABM_SLOTS];
 Explosion  g_explosions[EXP_SLOTS];
@@ -52,23 +56,27 @@ static uint32_t isqrt32(uint32_t n)
     return res;
 }
 
-/* Round-to-nearest square root: the firmware's float32 sqrt rounds to
- * nearest, so the fixed-point stand-in does too (this matters when the
- * exact launch velocity lands within an LSB of an integer). */
-static uint32_t isqrt_near(uint32_t n)
+/* d as an 8.8 fixed point: floor(d*256) for ANY len2 that fits uint32.
+ * Enemy launches reach len2 ~ 123k, whose << 16 would overflow a 32-bit
+ * isqrt input, so compute in two steps: d0 = floor(sqrt(len2)); the
+ * fraction is r*256/(2*d0) with r = len2 - d0^2 (the true denominator
+ * sqrt(d0^2+r)+d0 lies within one unit of 2*d0, so the extra error is
+ * at most about 0.6/256 of d). */
+static uint32_t sqrt8_8(uint32_t len2)
 {
-    uint32_t r = isqrt32(n);
+    uint32_t d0 = isqrt32(len2);
+    uint32_t r = len2 - d0 * d0;
+    uint32_t dS = d0 << 8;
 
-    if (n >= r * r + r + 1) {
-        r += 1;
+    if (r != 0 && d0 != 0) {
+        dS += r * 256u / (2 * d0);
     }
-    return r;
+    return dS;
 }
 
 /* floor(v * 256 / dS) with floor() semantics matching BASIC int(), where
- * dS = round(d*256) is the float sqrt as an 8.8 fixed point (isqrt of
- * len2 << 16; the largest input, len2 = 60944, still fits uint32).  The
- * numerator v*256 stays under 2^31, so plain long division suffices. */
+ * dS is the float sqrt as an 8.8 fixed point.  The numerator v*256 stays
+ * under 2^31, so plain long division suffices. */
 static int32_t scaled_floor(int32_t v, uint32_t dS)
 {
     uint32_t n;
@@ -158,7 +166,7 @@ void entities_fire_abm(void)
                 /* .bsc: d = sqr(...); if d < 1 then d = 1.  Only len2 == 0
                  * can produce d < 1 for integer inputs.  dS = floor(d *
                  * 256) as an 8.8 fixed point. */
-                dS = (len2 == 0) ? 256u : isqrt_near(len2 << 16);
+                dS = (len2 == 0) ? 256u : sqrt8_8(len2);
                 t = dx * ABM_VSCALE;
                 g_abms[i].vx = (int16_t)scaled_floor(t, dS);
                 t = dy * ABM_VSCALE;
@@ -381,6 +389,197 @@ void entities_update_abms(void)
     }
 }
 
+/* MC_DEBUG event recording: append " <frame><type><slot>" to the shared
+ * event string.  Harnesses print it; the .bsc oracles build the same
+ * stream from their own procs. */
+#ifdef MC_DEBUG
+static void dbg_note(uint8_t type, uint8_t slot)
+{
+    char one[10];
+    sprintf(one, " %u%c%u", (unsigned)(g_sim.clock / 4), type, (unsigned)slot);
+    if (strlen(g_dbgEvents) + strlen(one) < sizeof(g_dbgEvents)) {
+        strcat(g_dbgEvents, one);
+    }
+}
+#else
+#define dbg_note(type, slot) ((void)0)
+#endif
+
+/* ------------------------------------------------------------------ */
+/* Enemy slot helpers (.bsc Park.Enemy / Add.Enemy.Vertex / Add.Enemy)  */
+/* ------------------------------------------------------------------ */
+
+/* .bsc Park.Enemy (lines 579-584). */
+static void park_enemy(uint8_t n)
+{
+    g_enemies[n].drawnX = -999;
+    g_enemies[n].drawnY = -999;
+    g_enemies[n].drawnImg = -1;
+    g_enemies[n].dodgeDir = 0;
+}
+
+/* .bsc Add.Enemy.Vertex (lines 556-577): record a bend point, rejecting
+ * duplicates; a full 32-entry history is frozen, not shifted. */
+static void add_enemy_vertex(uint8_t n)
+{
+    uint8_t count = g_enemies[n].vtxN;
+    uint8_t duplicate = 0;
+
+    if (count > 0) {
+        if (g_enemies[n].vtx[count - 1] == g_enemies[n].x &&
+            g_enemies[n].vty[count - 1] == g_enemies[n].y) {
+            duplicate = 1;
+        }
+    }
+    if (duplicate == 0 && count < TRAIL_VERTS) {
+        g_enemies[n].vtx[count] = g_enemies[n].x;
+        g_enemies[n].vty[count] = g_enemies[n].y;
+        g_enemies[n].vtxN = (uint8_t)(count + 1);
+    }
+}
+
+/* .bsc Add.Enemy / Remove.Enemy (lines 594-620) with the zone bucket
+ * bookkeeping skipped (no zones in the C port); the enemy.n count is the
+ * behaviourally relevant part. */
+static void enemy_count_inc(void)
+{
+    g_enemyN += 1;
+}
+
+static void enemy_count_dec(void)
+{
+    if (g_enemyN > 0) {
+        g_enemyN -= 1;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Enemy launch (.bsc Spawn.Enemy body / Split.Enemy)                   */
+/* ------------------------------------------------------------------ */
+
+/* Wave speed in 8.8 px/tick: .bsc int((0.9+wave*0.12)*256) capped at 819,
+ * expressed in exact integer arithmetic: (90+12w)*64/25 (floor). */
+static int16_t enemy_speed(void)
+{
+    int16_t speed = (int16_t)((90 + g_wave * 12) * 64 / 25);
+
+    if (speed > 819) {
+        speed = 819;
+    }
+    return speed;
+}
+
+void entities_spawn_enemy_at(uint8_t i, uint8_t kind, uint8_t target,
+                             int16_t tx, int16_t x, int16_t y)
+{
+    int32_t dx;
+    int32_t dy;
+    int32_t t;
+    uint32_t len2;
+    uint32_t dS;
+    int16_t speed = enemy_speed();
+
+    g_enemies[i].x = x;
+    g_enemies[i].y = y;
+    g_enemies[i].sx = x;
+    g_enemies[i].sy = y;
+    g_enemies[i].vtxN = 0;
+    add_enemy_vertex(i);
+    g_enemies[i].kind = kind;
+    g_enemies[i].target = target;
+    dx = (int32_t)tx - x;
+    dy = (int32_t)GROUND_Y - y;
+    len2 = (uint32_t)(dx * dx + dy * dy);
+    dS = (len2 == 0) ? 256u : sqrt8_8(len2);
+    t = dx * speed;
+    g_enemies[i].vx = (int16_t)scaled_floor(t, dS);
+    t = dy * speed;
+    g_enemies[i].vy = (int16_t)scaled_floor(t, dS);
+    g_enemies[i].rx = 0;
+    g_enemies[i].ry = 0;
+    g_enemies[i].drawnX = x;
+    g_enemies[i].drawnY = y;
+    g_enemies[i].drawnImg = (int16_t)(0x84 + kind);
+    g_enemies[i].lastTick = (int16_t)g_sim.clock;
+    g_enemies[i].dodgeDir = 0;
+    /* .bsc line 1079 sets enemy.zone; zones are not ported. */
+    g_enemies[i].alive = 1;
+    enemy_count_inc();
+}
+
+/* Target helper: fall back to the base (6) when the chosen city is dead. */
+static uint8_t spawn_target(uint8_t t)
+{
+    if (t < 6 && g_cityAlive[t] == 0) {
+        t = 6;
+    }
+    return t;
+}
+
+/* .bsc Spawn.Enemy (lines 1025-1094): the rand-driven choices (spawn x,
+ * kind of smart waves, target city) are not parity-compared. */
+static void spawn_enemy(void)
+{
+    uint16_t total = (uint16_t)(g_waveToSpawn + g_smartToSpawn);
+    uint8_t i;
+    uint8_t found = 0;
+
+    if (g_waveSpawned >= total) {
+        return;
+    }
+    for (i = 0; i < MAX_ENEMIES; ++i) {
+        if (found == 0 && g_enemies[i].alive == 0) {
+            uint8_t kind;
+            uint8_t t;
+            int16_t tx;
+
+            if (g_waveSpawned < g_waveToSpawn) {
+                kind = 0;
+            } else {
+                kind = (uint8_t)((rand() % 2 == 0) ? 1 : 2);
+            }
+            t = spawn_target((uint8_t)(rand() % 7));
+            tx = (t < 6) ? g_cityX[t] : 160;
+            entities_spawn_enemy_at(i, kind, t, tx,
+                                    (int16_t)(rand() % 320), -6);
+            g_waveSpawned += 1;
+            found = 1;
+        }
+    }
+    if (g_wave < 10) {
+        g_nextSpawn = neoGetTimer32() + (uint32_t)(58 - g_wave * 3);
+    } else {
+        g_nextSpawn = neoGetTimer32() + 20;
+    }
+}
+
+/* .bsc Split.Enemy (lines 1096-1142): three children at the parent's
+ * current position, targeted at (target+1+count*2) % 7. */
+static void split_enemy(uint8_t n)
+{
+    uint8_t i;
+    uint8_t count = 0;
+    int16_t speed = enemy_speed();
+    (void)speed;
+
+    for (i = 0; i < MAX_ENEMIES; ++i) {
+        if (g_enemies[i].alive == 0 && count < 3) {
+            uint8_t t = spawn_target(
+                (uint8_t)((g_enemies[n].target + 1 + count * 2) % 7));
+            int16_t tx = (t < 6) ? g_cityX[t] : 160;
+
+            entities_spawn_enemy_at(i, 0, t, tx,
+                                    g_enemies[n].x, g_enemies[n].y);
+            g_waveSplitSpawned += 1;
+            count += 1;
+        }
+    }
+    if (count > 0) {
+        dbg_note('S', n);
+        g_waveMirvSplit = 1;
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* Create.Explosion (.bsc lines 1567-1608)                              */
 /* ------------------------------------------------------------------ */
@@ -431,8 +630,373 @@ void entities_create_explosion(int16_t x, int16_t y)
     render_draw_explosion(slot);
 }
 
-/* Phase 5c fills entities_update_enemies (.bsc Update.Enemies). */
-void entities_update_enemies(void)    { }
+/* ------------------------------------------------------------------ */
+/* Enemy trail clearing (.bsc Clear.Enemy.Trail, lines 1852-1918)       */
+/* ------------------------------------------------------------------ */
+
+/* Bounding box of the bent (vertex-ring) or straight trail, extended by
+ * 1 px and clipped to the play band; clears and restores scenery. */
+static void clear_enemy_trail(uint8_t n)
+{
+    int16_t x1;
+    int16_t y1;
+    int16_t x2;
+    int16_t y2;
+    int16_t t;
+    int16_t cx;
+    int16_t cy;
+    uint8_t j;
+
+    if (g_enemies[n].vtxN > 0) {
+        x1 = g_enemies[n].vtx[0];
+        y1 = g_enemies[n].vty[0];
+        x2 = x1;
+        y2 = y1;
+        cx = g_enemies[n].sx;
+        cy = g_enemies[n].sy;
+        if (cx == -999) {
+            cx = g_enemies[n].vtx[0];
+        }
+        if (cy == -999) {
+            cy = g_enemies[n].vty[0];
+        }
+        if (cx < x1) {
+            x1 = cx;
+        }
+        if (cx > x2) {
+            x2 = cx;
+        }
+        if (cy < y1) {
+            y1 = cy;
+        }
+        if (cy > y2) {
+            y2 = cy;
+        }
+        for (j = 1; j < g_enemies[n].vtxN; ++j) {
+            cx = g_enemies[n].vtx[j];
+            cy = g_enemies[n].vty[j];
+            if (cx < x1) {
+                x1 = cx;
+            }
+            if (cx > x2) {
+                x2 = cx;
+            }
+            if (cy < y1) {
+                y1 = cy;
+            }
+            if (cy > y2) {
+                y2 = cy;
+            }
+        }
+        cx = g_enemies[n].x;
+        cy = g_enemies[n].y;
+        if (cx < x1) {
+            x1 = cx;
+        }
+        if (cx > x2) {
+            x2 = cx;
+        }
+        if (cy < y1) {
+            y1 = cy;
+        }
+        if (cy > y2) {
+            y2 = cy;
+        }
+    } else {
+        x1 = g_enemies[n].sx;
+        y1 = g_enemies[n].sy;
+        if (x1 == -999) {
+            x1 = g_enemies[n].x;
+        }
+        if (y1 == -999) {
+            y1 = g_enemies[n].y;
+        }
+        x2 = g_enemies[n].x;
+        y2 = g_enemies[n].y;
+        if (x2 < x1) {
+            t = x1; x1 = x2; x2 = t;
+        }
+        if (y2 < y1) {
+            t = y1; y1 = y2; y2 = t;
+        }
+    }
+    x1 = (int16_t)(x1 - 1);
+    if (x1 < 0) {
+        x1 = 0;
+    }
+    x2 = (int16_t)(x2 + 1);
+    if (x2 > 319) {
+        x2 = 319;
+    }
+    y1 = (int16_t)(y1 - 1);
+    if (y1 < 20) {
+        y1 = 20;
+    }
+    y2 = (int16_t)(y2 + 1);
+    if (y2 > 239) {
+        y2 = 239;
+    }
+    if (y2 >= 20) {
+        neoGfxColour(0);
+        neoGfxSolid(1);
+        neoDrawRect(x1, y1, x2, y2);
+        scenery_restore_band(x1, y1, x2, y2);
+        entities_request_redraw();
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Scoring and city/base side effects                                   */
+/* ------------------------------------------------------------------ */
+
+/* .bsc Award.Bonus.Cities (lines 2121-2127). */
+static void award_bonus_cities(void)
+{
+    while (g_score >= (int32_t)g_nextBonusAt) {
+        g_spareCities += 1;
+        g_statusDirty = 1;
+        g_nextBonusAt += 10000;
+    }
+}
+
+/* .bsc Check.Cities (lines 1426-1435). */
+static void check_cities(void)
+{
+    uint8_t i;
+    uint8_t alive = 0;
+
+    for (i = 0; i < CITY_COUNT; ++i) {
+        if (g_cityAlive[i]) {
+            alive += 1;
+        }
+    }
+    if (alive == 0 && g_spareCities == 0) {
+        g_gameOver = 1;
+    }
+}
+
+/* .bsc Destroy.City (lines 1404-1413). */
+static void destroy_city(uint8_t n)
+{
+    g_cityAlive[n] = 0;
+    if (g_spareCities > 0) {
+        g_spareCities -= 1;
+        g_statusDirty = 1;
+        g_cityAlive[n] = 1;
+    }
+    render_refresh_cities();
+    check_cities();
+}
+
+/* .bsc Hit.Base (lines 1415-1424). */
+static void hit_base(void)
+{
+    g_ammoBase = 0;
+    if (g_ammoReserve >= 10) {
+        g_ammoBase = 10;
+        g_ammoReserve = (uint8_t)(g_ammoReserve - 10);
+    }
+    g_statusDirty = 1;
+    g_baseHitTimer = 15;
+    render_draw_base(1);
+}
+
+/* .bsc Destroy.Enemy (lines 1368-1386): the zone removal is skipped (no
+ * zones in C); everything else is ported. */
+void entities_destroy_enemy(uint8_t n)
+{
+    int32_t pts;
+
+    if (g_enemies[n].alive) {
+        dbg_note('K', n);
+        g_enemies[n].alive = 0;
+        enemy_count_dec();
+        clear_enemy_trail(n);
+        if (g_enemies[n].kind == 0) {
+            pts = 25;
+        } else {
+            pts = 125;
+        }
+        g_score += pts * g_multiplier;
+        g_statusDirty = 1;
+        award_bonus_cities();
+        entities_create_explosion(g_enemies[n].x, g_enemies[n].y);
+        g_waveResolved += 1;
+        park_enemy(n);
+    }
+}
+
+/* .bsc Impact.Enemy (lines 1388-1402). */
+static void impact_enemy(uint8_t n)
+{
+    int16_t t = g_enemies[n].target;
+
+    dbg_note('I', n);
+    g_enemies[n].alive = 0;
+    enemy_count_dec();
+    clear_enemy_trail(n);
+    g_waveResolved += 1;
+    if (t < 6) {
+        if (g_cityAlive[t]) {
+            destroy_city((uint8_t)t);
+        }
+    } else {
+        hit_base();
+    }
+    entities_create_explosion(g_enemies[n].x, (int16_t)(GROUND_Y - 4));
+    park_enemy(n);
+}
+
+/* ------------------------------------------------------------------ */
+/* Smart-missile dodge (.bsc Dodge.Enemy, lines 1225-1257) - the .bsc   */
+/* default reverses on every danger tick; the one-direction kernel was  */
+/* opt-in Stage 4 and is not ported.                                    */
+/* ------------------------------------------------------------------ */
+
+static void dodge_enemy(uint8_t n)
+{
+    uint8_t j;
+    uint8_t turn = 0;
+    int32_t dx;
+    int32_t dy;
+    int32_t d2;
+
+    if (g_expActive > 0) {
+        for (j = 0; j < EXP_SLOTS; ++j) {
+            if (g_explosions[j].alive) {
+                dx = (int32_t)g_enemies[n].x - g_explosions[j].x;
+                if (dx >= -(int32_t)g_explosions[j].dodge &&
+                    dx <= (int32_t)g_explosions[j].dodge) {
+                    dy = (int32_t)g_enemies[n].y - g_explosions[j].y;
+                    d2 = dx * dx + dy * dy;
+                    if (d2 <= (int32_t)g_explosions[j].dodge2) {
+                        turn = 1;
+                    }
+                }
+            }
+        }
+    }
+    if (turn) {
+        g_enemies[n].vx = (int16_t)-g_enemies[n].vx;
+        add_enemy_vertex(n);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Update.Enemies (.bsc lines 1259-1366, default path)                  */
+/* ------------------------------------------------------------------ */
+
+void entities_update_enemies(void)
+{
+    uint8_t k;
+
+    if (neoGetTimer32() >= g_nextSpawn) {
+        spawn_enemy();
+    }
+
+    /* Half the slots per frame; last(i) keeps the missed ticks.  Movement
+     * is deliberately NOT gated by sim.end (.bsc lines 1268-1271). */
+    for (k = 0; k < 4; ++k) {
+        uint8_t n;
+        uint8_t i;
+        int32_t steps;
+        int16_t c;
+        int16_t ix;
+        int16_t iy;
+
+        n = (uint8_t)(k + g_sim.turn);
+        if (n > 3) {
+            n = (uint8_t)(n - 4);
+        }
+        i = (uint8_t)(n * 2 + g_sim.parity);
+
+        if (g_enemies[i].alive) {
+            steps = (int32_t)g_sim.clock - g_enemies[i].lastTick;
+            if (steps < 1) {
+                steps = 1;
+            }
+            if (steps > 4) {
+                steps = 4;
+            }
+            g_enemies[i].lastTick = (int16_t)g_sim.clock;
+
+            if (g_enemies[i].kind == 2) {
+                dodge_enemy(i);
+            }
+
+            {
+                int32_t rv = g_enemies[i].rx + (int32_t)g_enemies[i].vx * steps;
+                int32_t q = rv / 256;
+                g_enemies[i].x = (int16_t)(g_enemies[i].x + q);
+                g_enemies[i].rx = (int16_t)(rv - q * 256);
+                rv = g_enemies[i].ry + (int32_t)g_enemies[i].vy * steps;
+                q = rv / 256;
+                g_enemies[i].y = (int16_t)(g_enemies[i].y + q);
+                g_enemies[i].ry = (int16_t)(rv - q * 256);
+            }
+
+            if (g_enemies[i].x < 4) {
+                g_enemies[i].x = 4;
+                if (g_enemies[i].vx < 0) {
+                    g_enemies[i].vx = (int16_t)-g_enemies[i].vx;
+                    add_enemy_vertex(i);
+                }
+            }
+            if (g_enemies[i].x > 316) {
+                g_enemies[i].x = 316;
+                if (g_enemies[i].vx > 0) {
+                    g_enemies[i].vx = (int16_t)-g_enemies[i].vx;
+                    add_enemy_vertex(i);
+                }
+            }
+            /* .bsc lines 1314-1320 re-bucket the zone here; zones are not
+             * ported, so this is a no-op in C. */
+
+            /* Default collision: explosion hits are tested from
+             * Update.Explosions; ground impact here. */
+            if (g_enemies[i].y >= GROUND_Y) {
+                impact_enemy(i);
+            }
+
+            if (g_enemies[i].alive) {
+                ix = g_enemies[i].x;
+                iy = g_enemies[i].y;
+                if (ix != g_enemies[i].drawnX || iy != g_enemies[i].drawnY) {
+                    c = 1;
+                    if (g_enemies[i].kind == 1) {
+                        c = 6;
+                    }
+                    if (g_enemies[i].kind == 2) {
+                        c = 5;
+                    }
+                    if (g_enemies[i].drawnY >= 20 && iy >= 20) {
+                        neoGfxColour((uint8_t)c);
+                        neoGfxSolid(0);
+                        neoDrawLine(g_enemies[i].drawnX, g_enemies[i].drawnY,
+                                    ix, iy);
+                    } else {
+                        if (g_enemies[i].drawnY >= 20 || iy >= 20) {
+                            render_draw_trail_segment(
+                                g_enemies[i].drawnX, g_enemies[i].drawnY,
+                                ix, iy, (uint8_t)c);
+                        }
+                    }
+                    g_enemies[i].drawnX = ix;
+                    g_enemies[i].drawnY = iy;
+                }
+                if (g_wave >= 2 && g_waveMirvSplit == 0 &&
+                    g_enemies[i].kind == 0) {
+                    if (iy >= 100 && iy < 160 && g_enemyN <= 6) {
+                        split_enemy(i);
+                    }
+                }
+            }
+            if (g_mousePresent) {
+                input_read_mouse();     /* .bsc line 1362 */
+            }
+        }
+    }
+}
 
 /* ------------------------------------------------------------------ */
 /* Explosion rendering/clearing (.bsc Draw/Clear.Explosion.Area/Frame)  */
@@ -679,14 +1243,3 @@ void entities_update_explosions(void)
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Destroy.Enemy (.bsc lines 1368-1386) - stub until 5c                 */
-/* ------------------------------------------------------------------ */
-
-void entities_destroy_enemy(uint8_t n)
-{
-    if (g_enemies[n].alive) {
-        g_enemies[n].alive = 0;
-        g_enemyN -= 1;
-    }
-}

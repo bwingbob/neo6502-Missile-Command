@@ -22,7 +22,7 @@ int32_t   g_highscore;
 uint8_t   g_wave;
 uint8_t   g_multiplier;
 uint8_t   g_spareCities;
-uint16_t  g_nextBonusAt;
+uint32_t  g_nextBonusAt;
 uint8_t   g_ammoBase;
 uint8_t   g_ammoReserve;
 int16_t   g_ammoDrawn;
@@ -53,6 +53,9 @@ uint8_t   g_abmOverloadLimit = ABM_SLOTS;
 int16_t   g_expNew = -1;
 uint32_t  g_expSerial;
 uint16_t  g_overloadCount;
+
+/* MC_DEBUG event stream; written by entities.c, printed by harnesses. */
+char      g_dbgEvents[100];
 
 /* Input state; mouse.last starts at the -1 sentinel (.bsc lines 24-25). */
 int16_t   g_mouseLastX = -1;

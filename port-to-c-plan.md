@@ -339,20 +339,58 @@ is kept as a regression tool until the Phase 9 cleanup.
   from a PREFIX-installed tree (~/cc65), which had broken the default
   build at the ca65 macpack stage.
 
-## Phase 6 — Rendering and trails
+## Phase 5c — Enemies and side effects — **DONE**
 
-- Port `Draw.Trail.Segment`, `Draw.Enemy.Trail`, `Clear.Enemy.Trail`
-  (bounding-box clear + scenery restore + `Redraw.Dynamic`, as the accepted
-  BASIC path), ABM trail cleanup, `Draw.Explosion`,
-  `Clear.Explosion.Area/Frame`, `Request.Redraw`/`Redraw.Dynamic` with the
-  deferred-batch default, `Draw.Frame`, `Draw.Aim` (sprite 0, anchor 5,
-  image `0`; hide on menu screens).
-- Crosshair sprite verification from Phase 1 gets its first real use here.
-- Acceptance: full game is now playable end-to-end in the emulator; scripted
-  key runs reach wave transitions; screenshots compared against BASIC for
-  trails, blasts, cities, status. Check no stale pixels after
-  destruction/bonus-city rebuild (the known artifact class from the BASIC
-  work).
+- `entities.c` ports `Spawn.Enemy` (split into the deterministic
+  `entities_spawn_enemy_at` body plus a rand wrapper that is not
+  parity-compared), `Setup.Enemy.Slot` launch math (wave speed
+  `int((0.9+wave*0.12)*256)` expressed exactly as `(90+12w)*64/25`,
+  capped 819; velocities through the verified `scaled_floor`/`sqrt8_8`),
+  `Add.Enemy.Vertex` (dedupe + frozen 32-entry ring), `Split.Enemy`
+  (MIRV: 3 children at the parent's position, targets
+  `(target+1+2c)%7` with the dead-city fallback), `Dodge.Enemy` (the
+  .bsc default reverse-in-band; the one-direction kernel was opt-in
+  Stage 4 and is not ported), `Update.Enemies` (4-slot rotation, steps
+  clamp, 8.8 motion, x-bounces at 4/316 with vertex recording, ground
+  impact, trail colours by kind, the MIRV gate, no sim.end gate),
+  `Clear.Enemy.Trail` (vertex-ring bounding box), and the full
+  `Destroy.Enemy`/`Impact.Enemy`/`Destroy.City`/`Hit.Base`/
+  `Check.Cities`/`Award.Bonus.Cities` side effects including the chain
+  explosion and spare-city rebuild. Zones remain unported
+  (`Add/Remove.Enemy` reduce to the `enemy.n` count).
+- **Parity**: `c/enetest.c` (4 seeded enemies incl. a smart one; two
+  scripted explosions; wave 12 so the MIRV split and impacts land
+  inside 48 frames) vs `eneref.bsc`, a full-kernel BASIC oracle (enemy
+  pass + explosion pass + all side effects). **Zero diff lines**: seed
+  velocities, checkpoint positions/velocities/vertex counts at f16/32/48
+  (including the smart enemy's dodge + wall-bounce trajectory through
+  the re-seeded slot), and the event stream
+  `23K2 23S1 26K3 45I1 46I4 46I0` in identical order (kill, split,
+  explosion kill, three impacts).
+- Debug plumbing added: `g_dbgEvents` (MC_DEBUG event stream recorded by
+  destroy/impact/split, printed by harnesses) - snapshots cannot see a
+  death and a split-birth in the same slot within one frame, which e2's
+  fate demonstrated.
+- BASIC-runtime traps discovered (recorded in the skill):
+  **procedures have global variables unless `local` is declared** (the
+  oracle's procs clobbered the frame loop until locals were added - the
+  .bsc declares local everywhere for exactly this reason); `^` (power)
+  with a negative base raises Out Of Range on this emulator (the .bsc
+  always multiplies); NeoBasic proc locals were the root cause of three
+  successive "moves" of an oracle crash.
+- Harness bugs found and fixed: `g_cityAlive` was never initialised
+  (Start.Wave does it in the game), so all split children fell back to
+  the base; `entities.c` needed stdio/string includes for the debug
+  stream; `isqrt_near(len2 << 16)` overflowed uint32 for enemy launches
+  (len2 up to ~123k) and was replaced by the two-step `sqrt8_8`
+  (d0 = isqrt(len2), fraction r*256/(2*d0)) with equivalent precision.
+- In-game: the C build now spawns enemies, draws their trails, and runs
+  the full simulation loop (screenshot verified); regression smoke
+  (status text + ESC to NeoBASIC) passes.
+- Oracle coverage note: the parity horizon is 48 frames; the C's own
+  longer runs (96 frames) additionally exercise late wall bounces and
+  impacts, which are verbatim ports of the same blocks but lack
+  oracle-compared checkpoints.
 
 ## Phase 7 — Scenery blitter cache
 

@@ -116,7 +116,7 @@ extern int32_t   g_highscore;      /* .bsc highscore (storage/HIGS)         */
 extern uint8_t   g_wave;
 extern uint8_t   g_multiplier;
 extern uint8_t   g_spareCities;
-extern uint16_t  g_nextBonusAt;
+extern uint32_t  g_nextBonusAt;
 extern uint8_t   g_ammoBase;
 extern uint8_t   g_ammoReserve;
 extern int16_t   g_ammoDrawn;      /* -1 = nothing drawn yet                */
@@ -147,6 +147,9 @@ extern uint8_t   g_abmOverloadLimit;    /* .bsc abm.overload.limit         */
 extern int16_t   g_expNew;              /* .bsc exp.new (-1 = none)        */
 extern uint32_t  g_expSerial;           /* .bsc exp.serial                 */
 extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */
+
+/* MC_DEBUG event stream (frame,kind,slot notes; harness/oracle parity). */
+extern char       g_dbgEvents[100];
 
 /* Input state (Phase 4). */
 extern int16_t   g_mouseLastX;     /* .bsc mouse.last.x (-1 sentinel)       */
