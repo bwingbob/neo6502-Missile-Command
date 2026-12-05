@@ -1288,9 +1288,12 @@ The arcade's "nothing to shoot at" rule ($5269) is thus carried in its
 refuse half (crosshair HIDING remains unported); the previous "not
 ported" note in entities.c and docs/README.md was corrected.
 
-Verified with two new soundtest probes driving the real fire path:
-BF=1 (no missiles, saucer alive -> the press launches, whoosh on ch 1)
-and BNF=2 (empty sky -> refused, tweet-tweet on ch 1); all prior
+Verified with three new soundtest probes driving the real fire path:
+BF=1 (no missiles, saucer alive -> the press launches, whoosh on ch 1),
+BNF=2 (empty sky -> refused, tweet-tweet on ch 1) and BSB=1 N1 (a
+kind-2 smart bomb spawned through the real path increments g_enemyN
+and the press launches - smart bombs share the enemy slots and the
+same count, so a smart-bomb-only sky was never locked out); all prior
 soundtest rows, abmtest (its g_enemyN=1 seed unaffected), flowtest and
 the in-game regression (HI 44765) pass.
 

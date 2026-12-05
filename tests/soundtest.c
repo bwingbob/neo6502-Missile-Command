@@ -154,6 +154,17 @@ int main(void)
     entities_fire_abm();
     printf("BNF=%u E%u\n", (unsigned)neoSoundStatus(1), (unsigned)NEO_ERR);
 
+    /* Smart bombs only: they spawn into the shared enemy slots and are
+     * counted by g_enemyN, so the gate must let the press through.
+     * BSB spawns a kind-2 smart bomb through the real path (which
+     * increments the count) and expects the launch whoosh. */
+    sounds_reset();
+    g_ammoBase = 10;
+    entities_spawn_enemy_at(0, 2, 6, 160, 100, -6);
+    entities_fire_abm();
+    printf("BSB=%u N%u E%u\n", (unsigned)neoSoundStatus(1),
+           (unsigned)g_enemyN, (unsigned)NEO_ERR);
+
     sounds_reset();
     printf("DONE");
 
