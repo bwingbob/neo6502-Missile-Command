@@ -6,10 +6,14 @@ The Neo6502 version of Atari's Missile Command, written in C with
 project's source of truth.
 
 > **Just want to play?** Download
-> [`dist/msl-cmd.zip`](dist/msl-cmd.zip) and extract the two files
-> (`mc.neo` and `graphics.gfx`) onto the root of the drive used with the
-> Neo6502 — or into your emulator's storage directory if you run the
-> game in the emulator — then load `mc.neo`.
+> [`dist/msl-cmd.zip`](dist/msl-cmd.zip) and extract the contents of the
+> zip file into the root of your storage drive — or into your storage
+> folder if you're using the emulator. The zip unpacks into its own
+> `msl-cmd/` subdirectory on purpose: that way the bundled `graphics.gfx`
+> stays in its own folder and cannot overwrite (or be overwritten by)
+> another game's `graphics.gfx` already installed on the drive. Point
+> the emulator's storage path at that subdirectory and load `mc.neo`:
+> `neo path:msl-cmd msl-cmd/mc.neo`.
 
 The project began as a NeoBasic recreation of the Atari 2600 version and
 was ported to C phase-by-phase (each phase verified against the BASIC
