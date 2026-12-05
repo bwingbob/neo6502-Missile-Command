@@ -188,14 +188,24 @@ cat > "$DISTDIR/README.txt" <<'EOF'
 Missile Command (Neo6502, C) - distribution
 ===========================================
 
-mc.neo        the game (run it in the Neo6502 emulator)
+mc.neo        the game
 graphics.gfx  the sprite bank (17 sprites) the game loads at start
 
-Keep both files together in this folder and point the emulator's
-storage path at it - the game loads graphics.gfx from its storage
-root, and keeping them in this subdirectory means this graphics.gfx
-cannot overwrite (or be overwritten by) another game's graphics.gfx
-already installed on the drive:
+Keep both files together in this subdirectory: the game looks for
+graphics.gfx in its storage root, and keeping them here means this
+graphics.gfx cannot overwrite (or be overwritten by) another game's
+graphics.gfx already installed on the drive.
+
+Real hardware: copy this whole folder to the root of the Neo6502's
+drive and load the game from NeoBASIC, e.g.
+
+    LOAD "MSL-CMD/MC.NEO"
+
+The game locates graphics.gfx inside its own folder by itself (reported
+working on real hardware from the msl-cmd subdirectory), and a game
+over saves HIGS into the folder too, so nothing leaks to the drive root.
+
+Emulator: point the storage path at this folder and run the game:
 
     neo path:<this-folder> <this-folder>/mc.neo
 

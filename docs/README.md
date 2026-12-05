@@ -88,6 +88,15 @@ cannot be combined with `--no-package`).  This is the publish step, not
 part of a normal build: `dist/` is committed, so rebuild it (and commit
 the refreshed folder and zip) only when publishing a release.
 
+The dist keeps the bank in the `msl-cmd/` subfolder so it cannot
+collide with another game's graphics.gfx on a shared drive.  The game
+supports both layouts: at boot a storage probe chdirs into
+`msl-cmd/` when the storage root has no graphics.gfx but the subfolder
+does (the firmware supports chdir), so the bank, `HIGS` and
+`BLIT.ENABLE` all resolve inside the subfolder - verified in the
+emulator (both layouts) and reported working on real hardware from the
+subdirectory (`tests/storprobe.c` pins the steps).
+
 and produces:
 
 - `mc.nee` — linked binary at `$0800`
@@ -490,6 +499,7 @@ root (the three flow harnesses pull in `../src/main.c` textually). Results that 
 | `smarttest.c` | Smart sprite head tracking, arcade dodge deviation, no trail. |
 | `targettest.c` | Arcade target selection and the speed table/full-speed rule: spread, solo city, base-only, 3-city cap, double-ups, per-wave velocities. |
 | `expltest.c` | Blast fill/erase: solid octagon disc, exact boundary, shrink erase. |
+| `storprobe.c` | Dist/hardware layout: subfolder fopen, chdir, post-chdir bank load. |
 | `groundprobe.c` | Ground blast through the real update path: disc painted, shrink erases the outer band, expiry restores band + city. |
 | `slotfreeze.c` | Blast round-robin covers all 20 slots (the slots 10-19 freeze regression). |
 | `costprobe.c` | Blast update cost and the real pass-budget rotation length. |

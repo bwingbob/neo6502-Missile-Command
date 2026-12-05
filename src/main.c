@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "game.h"
 #include "entities.h"
@@ -95,6 +96,25 @@ static uint8_t file_exists(const char *name)
     }
     fclose(f);
     return 1;
+}
+
+/* Storage probe for the distribution layout.  The dist zip unpacks the
+ * sprite bank into the msl-cmd/ subfolder of the storage root (so it
+ * cannot collide with another game's graphics.gfx), while the emulator
+ * repo layout keeps graphics.gfx at the storage root.  When the root
+ * has no bank but msl-cmd/ does, chdir into the subfolder: the
+ * firmware supports chdir (skill runtime.md), and afterwards the bank,
+ * HIGS and BLIT.ENABLE all resolve inside the subfolder - on real
+ * hardware and in the emulator alike - keeping the game's data
+ * self-contained.  A root-level bank (emulator/repo layout) wins. */
+static void storage_probe(void)
+{
+    if (file_exists("graphics.gfx") == 0 &&
+        file_exists("msl-cmd/graphics.gfx") != 0) {
+        if (chdir("msl-cmd") != 0) {
+            printf("CHDIR ERR\n");
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -343,6 +363,11 @@ int main(void)
            (unsigned)patch);
     neoGetScreenSize(&width, &height);
     printf("Console: %ux%u\n", (unsigned)width, (unsigned)height);
+
+    /* Distribution layout: chdir into msl-cmd/ when the bank lives
+     * there, before anything file-related (high score, bank, blit
+     * marker). */
+    storage_probe();
 
     /* .bsc lines 155-161: load the saved high score before the title. */
     highscore_load();

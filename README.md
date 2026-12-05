@@ -11,9 +11,10 @@ project's source of truth.
 > folder if you're using the emulator. The zip unpacks into its own
 > `msl-cmd/` subdirectory on purpose: that way the bundled `graphics.gfx`
 > stays in its own folder and cannot overwrite (or be overwritten by)
-> another game's `graphics.gfx` already installed on the drive. Point
-> the emulator's storage path at that subdirectory and load `mc.neo`:
-> `neo path:msl-cmd msl-cmd/mc.neo`.
+> another game's `graphics.gfx` already installed on the drive. The game
+> finds `graphics.gfx` inside its own folder — on real hardware, load
+> `MC.NEO` from the `MSL-CMD` folder; in the emulator, point the storage
+> path at that subdirectory: `neo path:msl-cmd msl-cmd/mc.neo`.
 
 The project began as a NeoBasic recreation of the Atari 2600 version and
 was ported to C phase-by-phase (each phase verified against the BASIC
