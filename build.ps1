@@ -1,3 +1,4 @@
+#!/usr/bin/env pwsh
 # Build the Missile Command C port from Windows PowerShell.
 #
 # Layout: sources in src/, headers in include/, this script, the .sh twin
@@ -23,29 +24,51 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$skill = Join-Path $root '.opencode\skills\neo6502-c-programming'
+$skill = Join-Path $root '.opencode/skills/neo6502-c-programming'
+$homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { $HOME }
 
 $sources = @(
-    'src\main.c', 'src\game.c', 'src\entities.c', 'src\collide.c', 'src\input.c',
-    'src\render.c', 'src\scenery.c', 'src\ui.c', 'src\sounds.c', 'src\neo6502_api.c'
+    'src/main.c', 'src/game.c', 'src/entities.c', 'src/collide.c', 'src/input.c',
+    'src/render.c', 'src/scenery.c', 'src/ui.c', 'src/sounds.c', 'src/neo6502_api.c'
 )
 
 function Find-NeoRoot {
     if ($env:NEO_C_ROOT) { return $env:NEO_C_ROOT }
-    $candidates = @(
-        (Join-Path $skill 'vendor\Neo6502-programs'),
-        (Join-Path $env:USERPROFILE '.local\share\neo6502-c\Neo6502-programs')
-    )
+    $candidates = @((Join-Path $skill 'vendor/Neo6502-programs'), '/tmp/neocskill/Neo6502-programs')
+    if ($homeDir) {
+        $candidates += (Join-Path $homeDir '.local/share/neo6502-c/Neo6502-programs')
+    }
     foreach ($c in $candidates) {
         if (Test-Path (Join-Path $c 'Neo6502_nonelib')) { return $c }
     }
     return $null
 }
 
+function Invoke-BashBuild {
+    param([switch]$NoPackage, [switch]$Dist)
+
+    $buildScript = Join-Path $root 'build.sh'
+    if (-not (Test-Path $buildScript)) {
+        throw "build.sh not found at $buildScript"
+    }
+
+    $args = @()
+    if ($NoPackage) { $args += '--no-package' }
+    if ($Dist) { $args += '--dist' }
+
+    & bash $buildScript @args
+    exit $LASTEXITCODE
+}
+
 if ($NoPackage) { $env:NEO_NO_PACKAGE = '1' }
 
 $cl65 = Get-Command cl65 -ErrorAction SilentlyContinue
 if (-not $cl65) {
+    if (-not $IsWindows) {
+        Write-Host 'cl65 not on PATH; delegating to native bash build.sh'
+        Invoke-BashBuild -NoPackage:$NoPackage -Dist:$Dist
+    }
+
     Write-Host 'cl65.exe not on PATH; delegating to WSL build.sh'
     $wslRoot = (wsl wslpath -a ($root -replace '\\', '/')).Trim()
     $envPrefix = ''
@@ -72,6 +95,19 @@ if (-not $neoRoot) {
     throw "PeteGollan's Neo6502-programs checkout not found. Set NEO_C_ROOT or run scripts/setup-upstream.ps1."
 }
 
+$cl65Path = (Resolve-Path $cl65.Source).Path
+$cl65Item = Get-Item -LiteralPath $cl65Path -ErrorAction SilentlyContinue
+if ($cl65Item -and $cl65Item.LinkType -and $cl65Item.Target) {
+    $cl65Path = if ($cl65Item.Target -is [array]) { $cl65Item.Target[0] } else { $cl65Item.Target }
+}
+$cl65Dir = Split-Path -Parent (Split-Path -Parent $cl65Path)
+$cc65Include = Join-Path $cl65Dir 'share/cc65/include'
+$cc65Asminc = Join-Path $cl65Dir 'share/cc65/asminc'
+if ((Test-Path $cc65Include) -and (Test-Path $cc65Asminc)) {
+    $env:CC65_INC = $cc65Include
+    $env:CA65_INC = $cc65Asminc
+}
+
 Write-Host "Using upstream: $neoRoot"
 $extraArgs = @()
 if ($env:MC_EXTRA_FLAGS) { $extraArgs = @($env:MC_EXTRA_FLAGS -split '\s+') }
@@ -85,7 +121,7 @@ if ($env:MC_EXTRA_FLAGS) { $extraArgs = @($env:MC_EXTRA_FLAGS -split '\s+') }
     -m (Join-Path $root 'mc.map') `
     -o (Join-Path $root 'mc.nee') `
     ($sources | ForEach-Object { Join-Path $root $_ }) `
-    (Join-Path $neoRoot 'Neo6502_libs\api.lib')
+    (Join-Path $neoRoot 'Neo6502_libs/api.lib')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Built $(Join-Path $root 'mc.nee')"
@@ -93,10 +129,12 @@ if ($NoPackage) { exit 0 }
 
 $execzip = $env:NEO_EXECZIP
 if (-not $execzip) {
-    foreach ($c in @(
-        (Join-Path (Split-Path -Parent $root) 'neo6502\exec.zip'),
-        (Join-Path $env:USERPROFILE 'Documents\neo6502\exec.zip')
-    )) {
+    $execCandidates = @((Join-Path (Split-Path -Parent $root) 'neo6502/exec.zip'))
+    if ($homeDir) {
+        $execCandidates += (Join-Path $homeDir 'Documents/neo6502/exec.zip')
+        $execCandidates += (Join-Path $homeDir 'neo6502/exec.zip')
+    }
+    foreach ($c in $execCandidates) {
         if (Test-Path $c) { $execzip = (Resolve-Path $c).Path; break }
     }
 }
@@ -118,8 +156,8 @@ if (-not $Dist) { exit 0 }
 
 # Distribution: dist\msl-cmd\ with the executable and the sprite bank,
 # zipped to dist\msl-cmd.zip (same layout as build.sh's --dist).
-$distDir = Join-Path $root 'dist\msl-cmd'
-$gfx = Join-Path $root 'storage\graphics.gfx'
+$distDir = Join-Path $root 'dist/msl-cmd'
+$gfx = Join-Path $root 'storage/graphics.gfx'
 if (-not (Test-Path (Join-Path $root 'mc.neo'))) { throw 'mc.neo missing; cannot assemble -Dist output' }
 if (-not (Test-Path $gfx)) { throw "sprite bank missing: $gfx" }
 Remove-Item -Force -Recurse (Join-Path $root 'dist') -ErrorAction SilentlyContinue
@@ -154,5 +192,5 @@ Emulator: point the storage path at this folder and run the game:
 Controls: mouse to aim, click or Z to fire ABMs, ESC to quit
 (Ctrl+ESC leaves the emulator).
 '@ | Set-Content -Path (Join-Path $distDir 'README.txt') -Encoding Ascii
-Compress-Archive -Path $distDir -DestinationPath (Join-Path $root 'dist\msl-cmd.zip') -Force
-Write-Host "Packaged $(Join-Path $root 'dist\msl-cmd.zip')"
+Compress-Archive -Path $distDir -DestinationPath (Join-Path $root 'dist/msl-cmd.zip') -Force
+Write-Host "Packaged $(Join-Path $root 'dist/msl-cmd.zip')"

@@ -81,11 +81,21 @@ find_root() {
 
 find_cl65() {
     if [[ -n "${CL65:-}" ]]; then
-        printf '%s\n' "$CL65"
+        if command -v readlink >/dev/null 2>&1; then
+            readlink -f "$CL65" 2>/dev/null || printf '%s\n' "$CL65"
+        else
+            printf '%s\n' "$CL65"
+        fi
         return 0
     fi
     if command -v cl65 >/dev/null 2>&1; then
-        command -v cl65
+        local found
+        found="$(command -v cl65)"
+        if command -v readlink >/dev/null 2>&1; then
+            readlink -f "$found" 2>/dev/null || printf '%s\n' "$found"
+        else
+            printf '%s\n' "$found"
+        fi
         return 0
     fi
     local candidate
@@ -103,9 +113,10 @@ if [[ -z "$ROOTRUNTIME" ]]; then
     cat >&2 <<'EOF'
 ERROR: PeteGollan's Neo6502-programs checkout was not found.
 
-Run:
-  powershell -NoProfile -ExecutionPolicy Bypass -File ^
-    .opencode\skills\neo6502-c-programming\scripts\setup-upstream.ps1
+Run one of:
+    ./.opencode/skills/neo6502-c-programming/scripts/setup-upstream.sh
+    powershell -NoProfile -ExecutionPolicy Bypass -File \
+        .opencode\skills\neo6502-c-programming\scripts\setup-upstream.ps1
 
 or set NEO_C_ROOT to the checkout directory.
 EOF
@@ -154,7 +165,8 @@ EXECZIP="${NEO_EXECZIP:-}"
 if [[ -z "$EXECZIP" ]]; then
     for candidate in \
         "$ROOT/../neo6502/exec.zip" \
-        "$HOME/Documents/neo6502/exec.zip"; do
+        "$HOME/Documents/neo6502/exec.zip" \
+        "$HOME/neo6502/exec.zip"; do
         if [[ -f "$candidate" ]]; then
             EXECZIP="$candidate"
             break
