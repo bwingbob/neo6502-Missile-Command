@@ -547,11 +547,13 @@ static const uint16_t icbmSpdTbl[15] = {
 
 static int16_t enemy_speed(void)
 {
-    uint8_t w = g_wave;
+    uint8_t w;
 
     if (g_fullSpeed != 0) {
         return ICBM_SPD_FULL;       /* arcade $5a2e: delay zeroed */
     }
+    /* Step speed every 2 waves (1-2, 3-4, ...) to soften ramp-up. */
+    w = (uint8_t)((g_wave + 1) / 2);
     if (w > 15) {
         w = 15;
     }
