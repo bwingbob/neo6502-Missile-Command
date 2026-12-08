@@ -27,17 +27,17 @@ void ui_show_title(void)
     neoSetTextColour(7, 0);
     render_draw_background();
     for (;;) {
-        neoSetCursor(8, 6);
+        neoSetCursor(19, 6);
         printf("MISSILE COMMAND");
         neoSetCursor(11, 8);
-        printf("ATARI 2600");
-        neoSetCursor(5, 11);
+        printf("Based on the ATARI 8bit version.");
+        neoSetCursor(16, 11);
         printf("ARROWS OR MOUSE MOVE");
-        neoSetCursor(6, 12);
+        neoSetCursor(18, 12);
         printf("Z OR CLICK FIRES");
-        neoSetCursor(7, 15);
+        neoSetCursor(18, 15);
         printf("HIGH SCORE %ld", (long)g_highscore);
-        neoSetCursor(6, 18);
+        neoSetCursor(18, 18);
         printf("PRESS Z OR CLICK");
 
         neoSpriteSet(0, g_aim.x, g_aim.y, 0, 0, NEO_ANCHOR_C);
