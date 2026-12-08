@@ -729,7 +729,13 @@ static void spawn_enemy(void)
             if (g_waveSpawned < g_waveToSpawn) {
                 kind = 0;
             } else {
-                kind = (uint8_t)((rand() % 2 == 0) ? 1 : 2);
+                /* Arcade parity: the only special incoming type is the
+                 * smart bomb (sprite marker, dodges, no trail).  The
+                 * .bsc-era blue-trail "cruise" kind 1 is removed -
+                 * verified against the arcade ROM (DrawMslTrail $66f7
+                 * uses one incoming colour for slots 8-15; bombs draw
+                 * via DrawSmartBomb with no trail). */
+                kind = 2;
             }
             t = entities_pick_target();
             tx = (t < 6) ? g_cityX[t] : 160;
@@ -1123,8 +1129,6 @@ static void dodge_enemy(uint8_t n)
     int32_t ay;
     int32_t ex;
     int32_t ey;
-    int32_t r2;
-    int32_t d2;
     int32_t slope;
     int32_t vx;
     uint8_t band;
@@ -1139,23 +1143,38 @@ static void dodge_enemy(uint8_t n)
     }
 
     /* ScanForExpl: eight peek points on the diamond.  An explosion
-     * obstructs a peek point when the point is inside its drawn disc. */
+     * obstructs a peek point when the point is inside its drawn disc.
+     *
+     * Perf note (high waves): this scan runs per smart bomb per batch,
+     * so it is structured blast-outer with a cheap axis reject before
+     * any multiply - the diamond spans +-8 px, so a blast farther than
+     * radius+8 on either axis cannot touch a peek.  With N blasts this
+     * costs N compares instead of 8*N full distance tests (the old
+     * peek-outer form multiplied 8*EXP_SLOTS times per bomb per batch
+     * and showed up as frame jerk with several bombs in flight). */
     if (g_expActive > 0) {
-        for (b = 0; b < 8; ++b) {
-            ax = (int32_t)e->x + peekX[b];
-            ay = (int32_t)e->y + peekY[b];
-            for (j = 0; j < EXP_SLOTS; ++j) {
-                if (g_explosions[j].alive == 0) {
-                    continue;
-                }
-                ex = ax - g_explosions[j].x;
-                ey = ay - g_explosions[j].y;
-                r2 = (int32_t)g_explosions[j].radius;
-                r2 = r2 * r2;
-                d2 = ex * ex + ey * ey;
-                if (d2 <= r2) {
+        for (j = 0; j < EXP_SLOTS; ++j) {
+            int32_t lim;
+            int32_t r2;
+
+            if (g_explosions[j].alive == 0) {
+                continue;
+            }
+            ex = g_explosions[j].x - e->x;
+            ey = g_explosions[j].y - e->y;
+            lim = (int32_t)g_explosions[j].radius + 8;
+            if (ex > lim || ex < -lim || ey > lim || ey < -lim) {
+                continue;
+            }
+            r2 = (int32_t)g_explosions[j].radius;
+            r2 = r2 * r2;
+            for (b = 0; b < 8; ++b) {
+                int32_t ddx = (int32_t)peekX[b] - ex;
+                int32_t ddy = (int32_t)peekY[b] - ey;
+                int32_t d2 = ddx * ddx + ddy * ddy;
+
+                if (d2 <= r2 && (prox & (uint8_t)(1u << b)) == 0) {
                     prox |= (uint8_t)(1u << b);
-                    break;
                 }
             }
         }
@@ -1376,9 +1395,6 @@ void entities_update_enemies(void)
                 iy = g_enemies[i].y;
                 if (ix != g_enemies[i].drawnX || iy != g_enemies[i].drawnY) {
                     c = 1;
-                    if (g_enemies[i].kind == 1) {
-                        c = 6;
-                    }
                     if (g_enemies[i].kind == 2) {
                         c = 5;
                     }

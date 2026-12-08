@@ -20,7 +20,7 @@ typedef struct {
     int16_t  vx, vy;            /* 8.8 velocity per tick                 */
     int16_t  sx, sy;            /* spawn point (straight-trail fallback) */
     int16_t  tx;                /* target x (full-speed re-aim)          */
-    uint8_t  kind;              /* normal / smart / mirv                 */
+    uint8_t  kind;              /* normal (0) / smart bomb (2)           */
     uint8_t  alive;
     uint8_t  target;
     uint8_t  dodgeDir;          /* one stored escape direction           */

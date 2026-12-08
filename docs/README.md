@@ -231,13 +231,16 @@ the arcade ROM):
   through" quirk, harmless at its 1 px/frame missile speed); the port tests
   every alive blast every frame, because our faster missiles would tunnel
   through the band between 5-frame checks.
-- Ballistic missiles score 25; cruise and smart missiles score 125. Unused ABMs
+- Ballistic missiles score 25; smart bombs score 125. Unused ABMs
   score 5 and surviving cities score 100 at wave end, all multiplied by the
   wave multiplier.
 - From wave 2, one ballistic missile per wave can split into three additional
   missiles at a random point (reusing the proven `Split.Enemy` path).
-- Cruise and smart missiles arrive from wave 7; smart missiles dodge
-  explosions using the arcade algorithm (see differences).
+- Smart bombs arrive from wave 7 and dodge explosions using the arcade
+  algorithm (see differences). The `.bsc`-era blue-trail "cruise" missile
+  (kind 1) was removed for arcade parity: the arcade ROM has one incoming
+  trail colour (DrawMslTrail `$66f7`, slots 8-15 = ICBMs and bombs) and
+  draws bombs as a trail-less sprite marker.
 - A spare city is earned every 10,000 points.
 - High score lives in `storage/HIGS`.
 
@@ -352,7 +355,8 @@ disassembly at
 Smart missiles are drawn as the arcade's magenta downward half-diamond
 **sprite** with **no trail line**. The `.bsc` optimisation drew a plain line.
 The old `.bsc` kind-2 trajectories in `eneref.bsc` are therefore superseded;
-its kind-0/1 sections remain valid parity references.
+its kind-0 sections remain valid parity references (the kind-1 "cruise"
+type was removed - see the game-rules notes above).
 
 ### Explosions (behaviour change)
 

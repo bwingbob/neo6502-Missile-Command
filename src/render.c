@@ -535,9 +535,6 @@ void render_draw_enemy_trail(uint8_t n)
     if (g_enemies[n].kind == 2) {
         return;                     /* smart bombs fly clean */
     }
-    if (g_enemies[n].kind == 1) {
-        c = 6;
-    }
     if (g_enemies[n].vtxN > 0) {
         render_draw_trail_segment(g_enemies[n].sx, g_enemies[n].sy,
                                   g_enemies[n].vtx[0], g_enemies[n].vty[0],

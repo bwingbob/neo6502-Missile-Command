@@ -578,7 +578,15 @@ int main(void)
         highscore_save();           /* .bsc lines 334-339 */
         sfx_game_over();
         if (ui_show_game_over() == 0) {
-            /* ESC on the game-over screen: end the program. */
+            /* N/ESC on the game-over screen: end the program.  Restore
+             * the default console/graphics state before returning to
+             * NeoBASIC - the wave colour scheme, sprites and sound
+             * queues must not leak into the BASIC environment. */
+            neoSpritesReset();
+            sounds_reset();
+            neoSetTextColour(7, 0);
+            neoCls();
+            neoGfxDefaults(0, 7, 0, 1, 0);
             break;
         }
         /* Y: replay - loop back to game_start(). */
