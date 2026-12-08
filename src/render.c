@@ -389,46 +389,65 @@ void render_draw_trail_segment(int16_t xa, int16_t ya,
 
 #define BLAST_HW_ROWS 17      /* half-width rows 0..16 (radius max) */
 
+static int16_t blast_hw[17][BLAST_HW_ROWS];
+static int16_t blast_m[17];
+static uint8_t blast_hw_ready = 0;
+
+static void blast_init_hw(void)
+{
+    uint8_t r;
+    int16_t dx;
+    int16_t dy;
+    int16_t row;
+
+    for (r = 0; r <= 16; ++r) {
+        for (row = 0; row < BLAST_HW_ROWS; ++row) {
+            blast_hw[r][row] = 0;
+        }
+        blast_m[r] = 0;
+        dx = (int16_t)r;
+        dy = 0;
+        for (;;) {
+            if (dy < BLAST_HW_ROWS && dx > blast_hw[r][dy]) {
+                blast_hw[r][dy] = dx;
+            }
+            if (dx < BLAST_HW_ROWS && dy > blast_hw[r][dx]) {
+                blast_hw[r][dx] = dy;
+            }
+            if (dy > blast_m[r]) {
+                blast_m[r] = dy;
+            }
+            dy = (int16_t)(dy + 1);
+            dx = (int16_t)((int16_t)r - dy * 3 / 8);
+            if (dx < dy || dy > (int16_t)r) {
+                break;
+            }
+        }
+    }
+    blast_hw_ready = 1;
+}
+
 /* Fill the blast disc from the centre to the given radius with the
  * colour (colour 0 erases).  Emits one solid rect per group of rows
  * sharing a half-width; the rect set is idempotent over the already
  * painted interior, so expansion just repaints the disc. */
 void render_blast_fill(int16_t x, int16_t y, int16_t radius, uint8_t colour)
 {
-    int16_t hw[BLAST_HW_ROWS];      /* half-width per row 0..radius */
-    int16_t dx;
-    int16_t dy;
+    const int16_t *hw;
     int16_t m;
     int16_t row;
 
     if (radius <= 0) {
         return;
     }
-    for (row = 0; row < BLAST_HW_ROWS; ++row) {
-        hw[row] = 0;
+    if ((uint16_t)radius > 16) {
+        radius = 16;
     }
-
-    /* Walk the arcade staircase once, recording the widest offset per
-     * row (direct points give rows +-dy, transposed give rows +-dx). */
-    dx = radius;
-    dy = 0;
-    m = 0;
-    for (;;) {
-        if (dy < BLAST_HW_ROWS && dx > hw[dy]) {
-            hw[dy] = dx;
-        }
-        if (dx < BLAST_HW_ROWS && dy > hw[dx]) {
-            hw[dx] = dy;
-        }
-        if (dy > m) {
-            m = dy;
-        }
-        dy = (int16_t)(dy + 1);
-        dx = (int16_t)(radius - dy * 3 / 8);
-        if (dx < dy || dy > radius) {
-            break;
-        }
+    if (!blast_hw_ready) {
+        blast_init_hw();
     }
+    hw = blast_hw[radius];
+    m = blast_m[radius];
 
     neoGfxColour(colour);
     neoGfxSolid(1);
