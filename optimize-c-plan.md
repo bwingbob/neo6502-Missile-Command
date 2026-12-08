@@ -8,6 +8,16 @@
 > affected harness smoke before reporting success. Do not claim runtime
 > behavior without running it.
 
+## Status
+
+- **Phase 5:** complete (5.1-5.2).
+- **Phase 1:** complete (1.1a-1.3b). Step 1.4 deferred/skipped.
+- **Phase 2:** complete (2.1-2.2).
+- **Phase 4:** deferred (not completed).
+- **Phase 3:** deferred.
+- **Phase 6:** deferred.
+- **Phase 7:** deferred/partial (profile build run captured, but no heavy-load before/after baseline).
+
 ## Objective
 
 Reduce per-frame work under heavy load (8 enemies + 8 ABMs + 5-10
@@ -36,7 +46,7 @@ The original BASIC polled mouse 4x/tick. Current C adds redundant per-entity pol
 - For performance claims, compare `./build.sh -DMC_PROFILE` before/after and inspect `storage/PROFILE.DAT`.
 - Do not hand-write lookup tables. Do not remove `sqrt8_8()`/`isqrt32()` (still used by launch scaling).
 
-## Phase 5: Collision Y-gate (low risk) — do first
+## Phase 5: Collision Y-gate (low risk) — do first [COMPLETE]
 
 ### Step 5.1 — enemy loop Y-gate
 
@@ -94,7 +104,7 @@ The original BASIC polled mouse 4x/tick. Current C adds redundant per-entity pol
 
 **Build check:** `./build.sh` exits 0. Then run `./build_harness.sh benchtest` and the collision-relevant harnesses you touched behavior for.
 
-## Phase 1: Remove redundant mid-frame mouse polls (low risk)
+## Phase 1: Remove redundant mid-frame mouse polls (low risk) [COMPLETE]
 
 ### Step 1.1a — remove enemy-kill poll
 
@@ -232,11 +242,11 @@ The original BASIC polled mouse 4x/tick. Current C adds redundant per-entity pol
 
 **Build check:** `./build.sh` exits 0. Then run `./build_harness.sh benchtest` and verify trails/explosions/crosshair-fire still behave normally.
 
-### Step 1.4 (optional, do NOT do in first pass)
+### Step 1.4 (optional, do NOT do in first pass) [DEFERRED/SKIPPED]
 
 `src/main.c:494,506,519` mirror the original BASIC post-update polls. Leave them alone unless `MC_PROFILE` shows they matter after 1.1-1.3.
 
-## Phase 2: Precompute blast half-widths (low risk, exact formula reuse)
+## Phase 2: Precompute blast half-widths (low risk, exact formula reuse) [COMPLETE]
 
 **Do not hand-write a lookup table.** Use the existing staircase formula.
 
@@ -369,7 +379,7 @@ void render_blast_fill(int16_t x, int16_t y, int16_t radius, uint8_t colour)
 
 **Build check:** `./build.sh` exits 0. Then run `./build_harness.sh benchtest` and the explosion harness (`exptest`) and confirm blast shape is unchanged.
 
-## Phase 4: Dodge cost reduction (medium risk, gameplay-verify)
+## Phase 4: Dodge cost reduction (medium risk, gameplay-verify) [DEFERRED - NOT COMPLETED]
 
 **Do not add a LUT.** **Do not remove `sqrt8_8()`/`isqrt32()`** (still used for launch scaling).
 
@@ -410,15 +420,15 @@ void render_blast_fill(int16_t x, int16_t y, int16_t radius, uint8_t colour)
 
 **Build check:** `./build.sh` exits 0. Then run `./build_harness.sh smarttest` (and benchtest) and verify smart missiles still dodge normally. Revert this step first if dodge behavior regresses.
 
-## Phase 3 (defer)
+## Phase 3 (defer) [DEFERRED]
 
 Do not implement. The old draft's rect-merge rule overpaints the central band and does not save real draw calls. Revisit only after Phase 2 is measured.
 
-## Phase 6 (defer)
+## Phase 6 (defer) [DEFERRED]
 
 Do not implement. Dirty-region filtering is incomplete without recording dirty rects at clear/restore sites and a full-redraw fallback. As drafted it would skip needed redraws.
 
-## Phase 7 (profiling confirmation, no code change)
+## Phase 7 (profiling confirmation, no code change) [DEFERRED/PARTIAL]
 
 - `storage/BLIT.ENABLE` is present in this workspace; confirm the runtime storage used by the emulator also has it.
 - Compare `MC_PROFILE` builds before/after accepted phases (`./build.sh -DMC_PROFILE`, inspect `storage/PROFILE.DAT`).
