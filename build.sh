@@ -196,14 +196,18 @@ rm -rf "$ROOT/dist"
 mkdir -p "$DISTDIR"
 cp "$ROOT/$APP.neo" "$DISTDIR/"
 cp "$ROOT/storage/graphics.gfx" "$DISTDIR/"
+if [[ -f "$ROOT/storage/BLIT.ENABLE" ]]; then
+    cp "$ROOT/storage/BLIT.ENABLE" "$DISTDIR/"
+fi
 cat > "$DISTDIR/README.txt" <<'EOF'
 Missile Command (Neo6502, C) - distribution
 ===========================================
 
 mc.neo        the game
 graphics.gfx  the sprite bank (17 sprites) the game loads at start
+BLIT.ENABLE   optional marker (blitter cache is on by default)
 
-Keep both files together in this subdirectory: the game looks for
+Keep these files together in this subdirectory: the game looks for
 graphics.gfx in its storage root, and keeping them here means this
 graphics.gfx cannot overwrite (or be overwritten by) another game's
 graphics.gfx already installed on the drive.

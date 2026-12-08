@@ -378,8 +378,9 @@ int main(void)
     g_mousePresent = neoMousePresent();
     /* .bsc line 30: last.move = time() (Move.Aim pacing). */
     g_lastMove = neoGetTimer32();
-    /* .bsc lines 73-74: blit.enabled = exists("BLIT.ENABLE"). */
-    g_blitEnabled = file_exists("BLIT.ENABLE");
+    /* Blitter scenery cache is on by default (playtested).  Create a
+     * BLIT.DISABLE file in storage to force the BASIC redraw fallback. */
+    g_blitEnabled = (file_exists("BLIT.DISABLE") == 0);
     /* .bsc lines 76-85: verify the bank leaves room for the cache. */
     scenery_blit_header_check();
 
