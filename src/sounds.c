@@ -92,6 +92,23 @@ void sfx_game_over(void)
 {
 }
 
+/* Free city: bright rising fanfare, approximating the bonus-city jingle
+ * captured in gfx_src/samples/free_city.wav (2.7s of melodic arpeggio
+ * phrases).  Queued on ch 1 so it plays just ahead of the wave-start
+ * jingle when the deployed cities appear at the start of the level.
+ * Queue budget: 9 + 16 notes < the 32-note channel queue. */
+void sfx_free_city(void)
+{
+    static const uint16_t notes[] = { 330, 392, 523, 659,
+                                      784, 659, 784, 1047 };
+    uint8_t i;
+
+    for (i = 0; i < 8; ++i) {
+        neoQueueSound(1, notes[i], 18, 0);
+    }
+    neoQueueSound(1, 1047, 24, 0);
+}
+
 /* Jet/saucer warble: shares ch 0 with the smart bomb.  Smart bomb has
  * priority (original arcade behavior) - when a smart bomb is alive the
  * flyer does not queue.  Called once per sim tick. */

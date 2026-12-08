@@ -973,37 +973,24 @@ void entities_award_bonus_cities(void)
     }
 }
 
-/* .bsc Check.Cities (lines 1426-1435). */
-static void check_cities(void)
-{
-    uint8_t i;
-    uint8_t alive = 0;
+/* .bsc Check.Cities (lines 1426-1435) is superseded: the arcade decides
+ * game over at wave end ($5d1b), after RebuildCities deploys bonus
+ * cities - see game_end_wave in main.c. */
 
-    for (i = 0; i < CITY_COUNT; ++i) {
-        if (g_cityAlive[i]) {
-            alive += 1;
-        }
-    }
-    if (alive == 0 && g_spareCities == 0) {
-        g_gameOver = 1;
-    }
-}
-
-/* .bsc Destroy.City (lines 1404-1413). */
+/* .bsc Destroy.City (lines 1404-1413), superseded by the arcade flow:
+ * the ROM ($55d6) only clears the city's live bit, decrements the city
+ * count and bumps cities_destroyed - bonus cities deploy BETWEEN waves
+ * ($5df4: fill randomly chosen destroyed slots, "BONUS CITY" notice),
+ * and the game-over decision happens at wave end ($5d1b), after the
+ * deployment.  The .bsc's instant spare-city replacement mid-wave is
+ * what made kills look like they did not register. */
 static void destroy_city(uint8_t n)
 {
     g_cityAlive[n] = 0;
-    if (g_spareCities > 0) {
-        g_spareCities -= 1;
-        g_statusDirty = 1;
-        g_cityAlive[n] = 1;
-    } else {
-        /* Arcade cities_destroyed (wave-scoped): feeds the target
-         * selection's 3-cities-per-wave cap. */
-        g_citiesDestroyedWave += 1;
-    }
+    /* Arcade cities_destroyed (wave-scoped): feeds the target
+     * selection's 3-cities-per-wave cap. */
+    g_citiesDestroyedWave += 1;
     render_refresh_cities();
-    check_cities();
 }
 
 /* .bsc Hit.Base (lines 1415-1424). */

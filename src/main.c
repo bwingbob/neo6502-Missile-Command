@@ -230,6 +230,7 @@ static void game_end_wave(void)
 {
     uint8_t i;
     uint8_t alive = 0;
+    uint8_t deployed;
     uint32_t bonus;
 
     for (i = 0; i < CITY_COUNT; ++i) {
@@ -244,6 +245,53 @@ static void game_end_wave(void)
     g_statusDirty = 1;
     entities_award_bonus_cities();
     ui_show_wave_bonus((uint16_t)bonus, alive);
+
+    /* Arcade RebuildCities ($5ded/$5df4): earned bonus cities deploy
+     * between waves, filling randomly chosen destroyed slots.  The
+     * .bsc replaced destroyed cities instantly at destruction;
+     * removed for parity - a killed city stays dead for the wave. */
+    deployed = 0;
+    while (g_spareCities > 0) {
+        uint8_t dead[CITY_COUNT];
+        uint8_t ndead = 0;
+        uint8_t pick;
+
+        for (i = 0; i < CITY_COUNT; ++i) {
+            if (g_cityAlive[i] == 0) {
+                dead[ndead] = i;
+                ndead += 1;
+            }
+        }
+        if (ndead == 0) {
+            break;
+        }
+        pick = dead[(uint8_t)(rand() % ndead)];
+        g_cityAlive[pick] = 1;
+        g_spareCities -= 1;
+        g_statusDirty = 1;
+        deployed += 1;
+    }
+
+    /* The free-city fanfare as the deployed cities appear at the start
+     * of the level (the wave-start jingle queues right behind it). */
+    if (deployed > 0) {
+        sfx_free_city();
+    }
+
+    /* Arcade F_WaveDoneUpdate ($5d1b): the game ends only when the
+     * total city count (live + bonus) is zero at wave end.  The wave
+     * is always played to completion, even with every city destroyed. */
+    alive = 0;
+    for (i = 0; i < CITY_COUNT; ++i) {
+        if (g_cityAlive[i]) {
+            alive += 1;
+        }
+    }
+    if (alive == 0) {
+        g_gameOver = 1;
+        return;
+    }
+
     g_wave = (uint8_t)(g_wave + 1);
     game_start_wave();
 }

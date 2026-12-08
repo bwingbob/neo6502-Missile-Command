@@ -234,6 +234,14 @@ the arcade ROM):
 - Ballistic missiles score 25; smart bombs score 125. Unused ABMs
   score 5 and surviving cities score 100 at wave end, all multiplied by the
   wave multiplier.
+- A spare city is earned every 10,000 points. Destroyed cities stay dead
+  for the rest of the wave (arcade `$55d6`); spares deploy between waves,
+  filling randomly chosen destroyed slots (arcade `$5df4`, "BONUS CITY").
+  The game ends only at wave end when no cities and no spares remain
+  (arcade `$5d1b`) - every city can be destroyed and the wave still plays
+  out, missiles falling through to the launcher. The `.bsc` replaced
+  destroyed cities instantly mid-wave and ended the game on the last
+  city - removed.
 - From wave 2, one ballistic missile per wave can split into three additional
   missiles at a random point (reusing the proven `Split.Enemy` path).
 - Smart bombs arrive from wave 7 and dodge explosions using the arcade
@@ -241,7 +249,6 @@ the arcade ROM):
   (kind 1) was removed for arcade parity: the arcade ROM has one incoming
   trail colour (DrawMslTrail `$66f7`, slots 8-15 = ICBMs and bombs) and
   draws bombs as a trail-less sprite marker.
-- A spare city is earned every 10,000 points.
 - High score lives in `storage/HIGS`.
 
 Two faithful quirks are intentionally preserved: the first wave clears as

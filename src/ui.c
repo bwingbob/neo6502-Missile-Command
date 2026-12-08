@@ -15,6 +15,25 @@
 #include "render.h"
 #include "input.h"
 
+/* Centered console text: the console is 53 columns wide, so each row is
+ * positioned at (53 - text length) / 2 rather than fixed coordinates
+ * (fixed columns tuned for a 40-column layout drifted off centre). */
+#define CONSOLE_COLS 53
+
+static void center_row(uint8_t y, const char *text)
+{
+    uint8_t len = 0;
+
+    while (text[len] != 0) {
+        len += 1;
+    }
+    if (len > CONSOLE_COLS) {
+        len = CONSOLE_COLS;
+    }
+    neoSetCursor((uint8_t)((CONSOLE_COLS - len) / 2), y);
+    printf("%s", text);
+}
+
 /* .bsc Show.Title (lines 665-701): the attract screen; fire or click
  * starts the game, ESC quits the program, movement keys aim. */
 void ui_show_title(void)
@@ -22,23 +41,19 @@ void ui_show_title(void)
     uint8_t c;
     uint8_t press;
     uint32_t t;
+    char buf[40];
 
     neoCls();
     neoSetTextColour(7, 0);
     render_draw_background();
     for (;;) {
-        neoSetCursor(19, 6);
-        printf("MISSILE COMMAND");
-        neoSetCursor(11, 8);
-        printf("Based on the ATARI 8bit version.");
-        neoSetCursor(16, 11);
-        printf("ARROWS OR MOUSE MOVE");
-        neoSetCursor(18, 12);
-        printf("Z OR CLICK FIRES");
-        neoSetCursor(18, 15);
-        printf("HIGH SCORE %ld", (long)g_highscore);
-        neoSetCursor(18, 18);
-        printf("PRESS Z OR CLICK");
+        center_row(6, "MISSILE COMMAND");
+        center_row(8, "Based on the ATARI 8bit version.");
+        center_row(11, "ARROWS OR MOUSE MOVE");
+        center_row(12, "Z OR CLICK FIRES");
+        sprintf(buf, "HIGH SCORE %ld", (long)g_highscore);
+        center_row(15, buf);
+        center_row(18, "PRESS Z OR CLICK");
 
         neoSpriteSet(0, g_aim.x, g_aim.y, 0, 0, NEO_ANCHOR_C);
         input_read_mouse();
@@ -69,16 +84,17 @@ void ui_show_wave_intro(void)
 {
     uint32_t t = neoGetTimer32() + 140;
     uint8_t text = render_text_colour();
+    char buf[24];
 
     neoSpriteHide(0);   /* hide crosshair during intro (neoCls keeps sprites) */
     neoSetTextColour(text, g_colorBg);
     neoCls();
     neoSetTextColour(text, g_colorBg);
     render_draw_background();
-    neoSetCursor(21, 10);
-    printf("WAVE %u", (unsigned)g_wave);
-    neoSetCursor(18, 12);
-    printf("MULTIPLIER X%u", (unsigned)g_multiplier);
+    sprintf(buf, "WAVE %u", (unsigned)g_wave);
+    center_row(10, buf);
+    sprintf(buf, "MULTIPLIER X%u", (unsigned)g_multiplier);
+    center_row(12, buf);
     while (neoGetTimer32() < t) {
         /* .bsc wait 3 loop; nothing else runs during the intro. */
     }
@@ -89,20 +105,21 @@ void ui_show_wave_bonus(uint16_t pts, uint8_t alive)
 {
     uint32_t t = neoGetTimer32() + 180;
     uint8_t text = render_text_colour();
+    char buf[32];
 
     neoSpriteHide(0);   /* hide crosshair during bonus screen */
     neoSetTextColour(text, g_colorBg);
     neoCls();
     neoSetTextColour(text, g_colorBg);
     render_draw_background();
-    neoSetCursor(18, 9);
-    printf("WAVE %u CLEARED", (unsigned)g_wave);
-    neoSetCursor(15, 11);
-    printf("CITIES SAVED %u", (unsigned)alive);
-    neoSetCursor(17, 13);
-    printf("BONUS %u", (unsigned)pts);
-    neoSetCursor(18, 15);
-    printf("SCORE %ld", (long)g_score);
+    sprintf(buf, "WAVE %u CLEARED", (unsigned)g_wave);
+    center_row(9, buf);
+    sprintf(buf, "CITIES SAVED %u", (unsigned)alive);
+    center_row(11, buf);
+    sprintf(buf, "BONUS %u", (unsigned)pts);
+    center_row(13, buf);
+    sprintf(buf, "SCORE %ld", (long)g_score);
+    center_row(15, buf);
     while (neoGetTimer32() < t) {
     }
 }
@@ -119,6 +136,7 @@ uint8_t ui_show_game_over(void)
     uint8_t c;
     uint32_t t;
     uint8_t text = render_text_colour();
+    char buf[40];
 
     neoSpriteHide(0);   /* hide crosshair during game-over screen */
     neoSetTextColour(text, g_colorBg);
@@ -126,14 +144,12 @@ uint8_t ui_show_game_over(void)
     neoSetTextColour(text, g_colorBg);
     render_draw_background();
     for (;;) {
-        neoSetCursor(18, 9);
-        printf("GAME OVER");
-        neoSetCursor(15, 12);
-        printf("FINAL SCORE %ld", (long)g_score);
-        neoSetCursor(15, 14);
-        printf("HIGH SCORE %ld", (long)g_highscore);
-        neoSetCursor(18, 17);
-        printf("PLAY AGAIN (Y/N)?");
+        center_row(9, "GAME OVER");
+        sprintf(buf, "FINAL SCORE %ld", (long)g_score);
+        center_row(12, buf);
+        sprintf(buf, "HIGH SCORE %ld", (long)g_highscore);
+        center_row(14, buf);
+        center_row(17, "PLAY AGAIN (Y/N)?");
 
         input_read_mouse();         /* keep mouse state fresh; a click
                                      * is NOT an answer here          */

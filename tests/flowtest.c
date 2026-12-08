@@ -34,8 +34,10 @@
 #include "../src/main.c"
 #undef main
 
-/* Force game over: six enemies impact all six cities (the harness's
- * "lose everything" shortcut; callable twice - game_start rebuilds). */
+/* Force the arcade's game-over path: six enemies impact all six cities
+ * (the harness's "lose everything" shortcut), then the wave resolves
+ * and game_end_wave makes the wave-end game-over decision ($5d1b).
+ * Callable twice - game_start rebuilds. */
 static void force_city_losses(void)
 {
     uint8_t i;
@@ -63,6 +65,13 @@ static void force_city_losses(void)
     g_sim.turn = (uint8_t)((g_sim.turn + 1) & 3);
     g_sim.clock += 4;
     entities_update_enemies();      /* settle */
+
+    /* The wave always plays out: game over is decided at wave end,
+     * after the between-wave bonus-city deployment. */
+    g_waveSpawned = (uint16_t)(g_waveToSpawn + g_smartToSpawn);
+    g_waveResolved = (uint16_t)(g_waveToSpawn + g_smartToSpawn +
+                                g_waveSplitSpawned + g_wavePlaneSpawned);
+    game_check_wave_end();
 }
 
 int main(void)
