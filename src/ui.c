@@ -90,7 +90,7 @@ void ui_show_wave_bonus(uint16_t pts, uint8_t alive)
     neoSetTextColour(7, 0);
     render_draw_background();
     neoSetCursor(18, 9);
-    printf("WAVE %u CLEARED", (unsigned)(g_wave - 1));
+    printf("WAVE %u CLEARED", (unsigned)g_wave);
     neoSetCursor(15, 11);
     printf("CITIES SAVED %u", (unsigned)alive);
     neoSetCursor(17, 13);
