@@ -1,0 +1,20 @@
+{
+  "ca65.cc65": "/home/bob/.local/bin",
+  "ca65.cl65.config": "neo6502.cfg",
+  "ca65.cl65.target": "none",
+  "ca65.emulatorPath": "/home/bob/Documents/neo6502/neo.exe",
+  "ca65.emulatorOptions": "mc.neo keys",
+  "ca65.vscodeenv": "linux",
+  "ca65.testenv": "linux",
+  "ca65.buildenv": "linux",
+  "C_Cpp.default.compilerPath": "/usr/bin/gcc",
+  "C_Cpp.default.cStandard": "c99",
+  "C_Cpp.default.intelliSenseMode": "linux-gcc-x64",
+  "C_Cpp.default.includePath": [
+    "${workspaceFolder}/include",
+    "${workspaceFolder}/.opencode/skills/neo6502-c-programming/vendor/Neo6502-programs/Neo6502inc"
+  ],
+  "files.associations": {
+    "*.c": "c"
+  }
+}

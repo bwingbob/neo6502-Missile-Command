@@ -1479,6 +1479,9 @@ static void explosion_hit_enemies(uint8_t j)
                 dx = (int32_t)g_enemies[e].x - ex;
                 if (dx >= -h && dx <= h) {
                     dy = (int32_t)g_enemies[e].y - ey;
+                    if (dy < -(int32_t)h || dy > (int32_t)h) {
+                        continue;
+                    }
                     d2 = dx * dx + dy * dy;
                     if (d2 <= (int32_t)h2) {
                         entities_destroy_enemy(e);
@@ -1496,6 +1499,9 @@ static void explosion_hit_enemies(uint8_t j)
                 dx = (int32_t)fj->x - ex;
                 if (dx >= -h && dx <= h) {
                     dy = (int32_t)fj->y - ey;
+                    if (dy < -(int32_t)h || dy > (int32_t)h) {
+                        continue;
+                    }
                     d2 = dx * dx + dy * dy;
                     if (d2 <= (int32_t)h2) {
                         flyer_kill(fi);
