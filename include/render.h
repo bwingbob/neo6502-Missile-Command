@@ -7,6 +7,8 @@
 
 void render_load_bank(void);       /* .bsc gload "graphics.gfx"        */
 void render_init_sprites(void);    /* .bsc Init.Sprites                */
+void render_apply_wave_colors(void); /* arcade-style palette per 2 waves */
+uint8_t render_text_colour(void);  /* readable ink for the current bg   */
 void render_draw_background(void); /* .bsc Draw.Background             */
 void render_draw_ridge(int16_t x1, int16_t x2); /* .bsc Draw.Ridge     */
 void render_draw_city(uint8_t i);  /* .bsc Draw.City                   */

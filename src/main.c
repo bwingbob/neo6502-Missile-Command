@@ -204,6 +204,7 @@ static void game_start_wave(void)
     entities_flyers_schedule();
 
     sfx_wave_start();               /* the wave-start jingle */
+    render_apply_wave_colors();     /* arcade-style colors per 2 waves */
     ui_show_wave_intro();
     render_begin_playfield();
 }

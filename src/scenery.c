@@ -173,7 +173,7 @@ void scenery_restore_band(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
             if (gx1 <= gx2) {
                 render_draw_ridge(gx1, gx2);    /* the band segment */
                 if (y2 >= GROUND_Y) {
-                    neoGfxColour(0);
+                    neoGfxColour(g_colorBg);
                     neoGfxSolid(1);
                     neoDrawRect(gx1, GROUND_Y + 6, gx2, 239);
                 }

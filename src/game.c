@@ -67,3 +67,8 @@ int16_t   g_mouseLastY = -1;
 uint8_t   g_mousePress;
 uint32_t  g_lastMove;
 uint16_t  g_dbgFires;
+
+/* Wave color scheme (arcade-style change every 2 waves). */
+uint8_t   g_colorBg = 0;
+uint8_t   g_colorBand = 4;
+uint8_t   g_colorCity = 10;

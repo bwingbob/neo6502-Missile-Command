@@ -303,7 +303,7 @@ static void clear_abm_trail(uint8_t i)
     if (y2 > 239) {
         y2 = 239;
     }
-    neoGfxColour(0);
+    neoGfxColour(g_colorBg);
     neoGfxSolid(1);
     neoDrawRect(x1, y1, x2, y2);
     scenery_restore_band(x1, y1, x2, y2);
@@ -945,7 +945,7 @@ static void clear_enemy_trail(uint8_t n)
         y2 = 239;
     }
     if (y2 >= 20) {
-        neoGfxColour(0);
+        neoGfxColour(g_colorBg);
         neoGfxSolid(1);
         neoDrawRect(x1, y1, x2, y2);
         scenery_restore_band(x1, y1, x2, y2);
@@ -1817,9 +1817,9 @@ void entities_update_explosions(void)
                  * erase nothing), then repair the status strip and
                  * ground band the erase reached. */
                 render_blast_fill(g_explosions[i].x, g_explosions[i].y,
-                                  lastr, 0);
+                                  lastr, g_colorBg);
                 blast_repair_erase(i, lastr);
-                /* The black erase punches holes in overlapping trails
+                /* The erase punches holes in overlapping trails
                  * and blasts; the deferred pass repaints them. */
                 entities_request_redraw();
                 park_explosion(i);
@@ -1843,7 +1843,8 @@ void entities_update_explosions(void)
                          * holes in the status strip, ground band and
                          * overlapping dynamics - repair and repaint. */
                         render_blast_fill(g_explosions[i].x,
-                                          g_explosions[i].y, lastr, 0);
+                                          g_explosions[i].y, lastr,
+                                          g_colorBg);
                         blast_repair_erase(i, lastr);
                         entities_request_redraw();
                     }

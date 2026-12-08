@@ -168,6 +168,9 @@ extern uint8_t   g_fullSpeed;           /* arcade full_speed_flag: no
                                          * frame until the wave ends   */
 extern uint16_t  g_waveToSpawn;
 extern uint16_t  g_smartToSpawn;
+extern uint8_t   g_colorBg;
+extern uint8_t   g_colorBand;
+extern uint8_t   g_colorCity;
 extern uint16_t  g_waveSpawned;
 extern uint16_t  g_waveResolved;
 extern uint16_t  g_waveSplitSpawned;
