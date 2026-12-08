@@ -6,7 +6,7 @@
  *
  * Boot flow and the main loop are ported from missile_command.bsc:
  *   lines 17-30   ink, gload, mouse probe
- *   lines 73-80   BLIT.ENABLE opt-in probe
+ *   lines 73-80   blitter cache on by default (BLIT.DISABLE opts out)
  *   lines 197-208 Init.Sprites, Show.Title (stub), Start.Game
  *   lines 210-321 the main loop (Phase 2)
  *

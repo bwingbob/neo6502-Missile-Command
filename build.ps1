@@ -164,15 +164,14 @@ Remove-Item -Force -Recurse (Join-Path $root 'dist') -ErrorAction SilentlyContin
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 Copy-Item (Join-Path $root 'mc.neo') $distDir
 Copy-Item $gfx $distDir
-$blit = Join-Path $root 'storage/BLIT.ENABLE'
-if (Test-Path $blit) { Copy-Item $blit $distDir }
 @'
 Missile Command (Neo6502, C) - distribution
 ===========================================
 
 mc.neo        the game
 graphics.gfx  the sprite bank (17 sprites) the game loads at start
-BLIT.ENABLE   optional marker (blitter cache is on by default)
+              (blitter cache on by default; put an empty BLIT.DISABLE
+               file here to force the BASIC redraw fallback)
 
 Keep these files together in this subdirectory: the game looks for
 graphics.gfx in its storage root, and keeping them here means this
