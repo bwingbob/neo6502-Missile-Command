@@ -69,6 +69,7 @@ void ui_show_wave_intro(void)
 {
     uint32_t t = neoGetTimer32() + 140;
 
+    neoSpriteHide(0);   /* hide crosshair during intro (neoCls keeps sprites) */
     neoCls();
     neoSetTextColour(7, 0);
     render_draw_background();
@@ -86,6 +87,7 @@ void ui_show_wave_bonus(uint16_t pts, uint8_t alive)
 {
     uint32_t t = neoGetTimer32() + 180;
 
+    neoSpriteHide(0);   /* hide crosshair during bonus screen */
     neoCls();
     neoSetTextColour(7, 0);
     render_draw_background();
@@ -113,6 +115,7 @@ uint8_t ui_show_game_over(void)
     uint8_t c;
     uint32_t t;
 
+    neoSpriteHide(0);   /* hide crosshair during game-over screen */
     neoCls();
     neoSetTextColour(7, 0);
     render_draw_background();
