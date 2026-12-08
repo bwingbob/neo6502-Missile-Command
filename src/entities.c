@@ -446,7 +446,7 @@ void entities_update_abms(void)
                 iy = g_abms[i].y;
                 if (ix != g_abms[i].drawnX || iy != g_abms[i].drawnY) {
                     if (g_abms[i].drawnY >= 20 && iy >= 20) {
-                        neoGfxColour(3);
+                        neoGfxColour(g_colorAbm);
                         neoGfxSolid(0);
                         neoDrawLine(g_abms[i].drawnX, g_abms[i].drawnY,
                                     ix, iy);
@@ -1381,10 +1381,9 @@ void entities_update_enemies(void)
                 ix = g_enemies[i].x;
                 iy = g_enemies[i].y;
                 if (ix != g_enemies[i].drawnX || iy != g_enemies[i].drawnY) {
-                    c = 1;
-                    if (g_enemies[i].kind == 2) {
-                        c = 5;
-                    }
+                    /* Incoming trail colour follows the wave scheme
+                     * (the arcade's ICBM column). */
+                    c = g_colorTrail;
                     /* Smart bombs fly clean: the arcade shows only the
                      * half-diamond marker, no trail line. */
                     if (g_enemies[i].kind != 2) {

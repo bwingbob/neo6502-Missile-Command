@@ -72,3 +72,5 @@ uint16_t  g_dbgFires;
 uint8_t   g_colorBg = 0;
 uint8_t   g_colorBand = 4;
 uint8_t   g_colorCity = 10;
+uint8_t   g_colorTrail = 1;
+uint8_t   g_colorAbm = 6;

@@ -85,11 +85,20 @@ void render_apply_wave_colors(void)
     static const uint8_t bandTab[10] = { 4, 3, 6, 1, 3, 3, 2, 2, 1, 3 };
     static const uint8_t cityTab[10] = { 10, 6, 3, 3, 5, 0, 0, 7, 3, 2 };
     static const uint8_t bgTab[10]   = { 0, 0, 0, 0, 4, 6, 5, 3, 7, 1 };
+    /* Incoming (ICBM) and ABM trail colours: the arcade's ICBM and ABM
+     * columns - the trail colour rotates with the scheme (wave 19/20
+     * incoming is black on the red sky).  One deviation: pair 4's ABM
+     * column is black in the arcade, whose sky there is a lighter blue
+     * than our dark blue - black would vanish, so blue stands in. */
+    static const uint8_t trailTab[10] = { 1, 2, 1, 3, 1, 1, 0, 0, 5, 0 };
+    static const uint8_t abmTab[10]   = { 6, 6, 2, 6, 6, 6, 3, 1, 2, 6 };
     uint8_t idx = (uint8_t)(((g_wave - 1) / 2) % 10);
 
     g_colorBand = bandTab[idx];
     g_colorCity = cityTab[idx];
     g_colorBg   = bgTab[idx];
+    g_colorTrail = trailTab[idx];
+    g_colorAbm = abmTab[idx];
 }
 
 /* Readable console ink for the current background: black on light
@@ -526,7 +535,7 @@ void render_blast_fill(int16_t x, int16_t y, int16_t radius, uint8_t colour)
  * draw a trail for them. */
 void render_draw_enemy_trail(uint8_t n)
 {
-    uint8_t c = 1;
+    uint8_t c = g_colorTrail;
     uint8_t j;
 
     if (g_enemies[n].alive == 0) {
@@ -564,7 +573,7 @@ void render_redraw_dynamic(void)
 
     for (i = 0; i < ABM_SLOTS; ++i) {
         if (g_abms[i].alive) {
-            neoGfxColour(3);
+            neoGfxColour(g_colorAbm);
             neoGfxSolid(0);
             neoDrawLine(160, 196, g_abms[i].x, g_abms[i].y);
         }
