@@ -517,17 +517,11 @@ void render_redraw_dynamic(void)
             neoGfxColour(3);
             neoGfxSolid(0);
             neoDrawLine(160, 196, g_abms[i].x, g_abms[i].y);
-            if (g_mousePresent) {
-                input_read_mouse();
-            }
         }
     }
     for (i = 0; i < MAX_ENEMIES; ++i) {
         if (g_enemies[i].alive) {
             render_draw_enemy_trail(i);
-            if (g_mousePresent) {
-                input_read_mouse();
-            }
         }
     }
     for (i = 0; i < EXP_SLOTS; ++i) {
@@ -537,9 +531,6 @@ void render_redraw_dynamic(void)
              * step), so the repaint matches what is on screen. */
             render_blast_fill(g_explosions[i].x, g_explosions[i].y,
                               g_explosions[i].radius, 14);
-            if (g_mousePresent) {
-                input_read_mouse();
-            }
         }
     }
     g_ammoDrawn = -1;

@@ -461,9 +461,7 @@ void entities_update_abms(void)
                     g_abms[i].drawnY = iy;
                 }
             }
-            if (g_mousePresent) {
-                input_read_mouse();     /* .bsc line 1560 */
-            }
+
         }
     }
 }
@@ -1415,9 +1413,7 @@ void entities_update_enemies(void)
                     }
                 }
             }
-            if (g_mousePresent) {
-                input_read_mouse();     /* .bsc line 1362 */
-            }
+
         }
     }
 }
@@ -1485,9 +1481,6 @@ static void explosion_hit_enemies(uint8_t j)
                     d2 = dx * dx + dy * dy;
                     if (d2 <= (int32_t)h2) {
                         entities_destroy_enemy(e);
-                        if (g_mousePresent) {
-                            input_read_mouse();
-                        }
                     }
                 }
             }
@@ -1505,9 +1498,6 @@ static void explosion_hit_enemies(uint8_t j)
                     d2 = dx * dx + dy * dy;
                     if (d2 <= (int32_t)h2) {
                         flyer_kill(fi);
-                        if (g_mousePresent) {
-                            input_read_mouse();
-                        }
                     }
                 }
             }
