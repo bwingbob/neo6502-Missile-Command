@@ -4,24 +4,22 @@
  * enhancement beyond parity).
  *
  * Channel plan (4 firmware channels, 32-note queues each):
- *   0  enemy missile fall whistle (queued falling tone; the engine's
- *      100..1200 Hz slide wrap repeats it, like the arcade siren)
- *   1  ABM launch (queued rising tone) and fire-failure tweets
- *      ("tweet tweet" when the press cannot launch: all 8 ABMs in
- *      flight, or out of ammo)
- *   2  detonation explosions (queued noise burst)
- *   3  impacts (built-in long explosion) and UI jingles
+ *   0  smart-bomb / jet/saucer warble (shared; smart bomb has priority,
+ *      matching the original arcade)
+ *   1  wave-start jingle
+ *   2  detonation explosions (queued rumble), alternated with ch 3
+ *   3  detonation explosions (queued rumble), alternated with ch 2
  *
- * Everything is built from queued tones/noise (group 8 functions 4/7)
- * except the impact, which uses the built-in EXPL_LONG effect.  The
- * generated SFX table is firmware-version-dependent: this emulator's
- * accepts effects 0..0x13 only (EXPL_MEDIUM/SHORT and LASER_* are
- * rejected with an empty queue - verified at runtime), so presets
- * above that number are deliberately not used.
+ * Original sounds (fall whistle, launch, fire-fail tweet, impact,
+ * game-over) were removed; only the 4 reference-sample-based sounds
+ * remain.  Everything is built from queued tones (group 8 function 4).
+ * The extended queue (fn 7, noise + volume) is silently ignored by
+ * this emulator build (verified), so fn 4 is the portable path.
  *
  * Notes: slide is Hz per centisecond; the engine wraps frequency
- * through 100..1200 Hz; volume is 0..100; waveform type 0 = square,
- * 1 = noise.  Noise "frequency" sets the noise character.
+ * through 100..1200 Hz.  The reference samples in gfx_src/samples/ are
+ * real Atari captures used as timing/character guides; the Neo6502
+ * synth cannot play PCM, so these are square-tone approximations.
  */
 
 #include <string.h>
@@ -33,79 +31,112 @@
 #define MC_SFX_EXPL_LONG     0x13   /* the one preset verified here */
 
 static uint8_t explToggle;          /* alternates detonation channels  */
+static uint8_t flyerFlip;           /* warble phase for jet/saucer     */
+static uint8_t smartFlip;           /* warble phase for smart bomb     */
 
 void sounds_reset(void)
 {
     neoResetSound();
     explToggle = 0;
+    flyerFlip = 0;
+    smartFlip = 0;
 }
 
-/* Enemy missile fall: a descending square tone that wraps through the
- * 100..1200 Hz window roughly every 0.9 s for the missile's flight.
- * durationCS approximates the remaining flight time (1 tick ~= 4 cs).
- * The channel resets first so the newest fall replaces the previous
- * whistle (4 channels cannot overlap eight falls). */
+/* Original fall whistle removed (reference-sample redesign). */
 void sfx_enemy_fall(uint16_t durationCS)
 {
-    if (durationCS > 440u) {
-        durationCS = 440u;
-    }
-    if (durationCS < 40u) {
-        durationCS = 40u;
-    }
-    neoResetChannel(0);
-    neoQueueSound(0, 1100, durationCS, -11);
+    (void)durationCS;
 }
 
-/* ABM launch: a rising whoosh, 150 Hz sweeping to ~870 Hz in 12 cs. */
+/* Original launch whoosh removed. */
 void sfx_abm_launch(void)
 {
-    neoQueueSound(1, 150, 12, 60);
 }
 
-/* Fire failure (all 8 ABM slots busy, or out of ammo): two short high
- * chirps - "tweet tweet".  Channel 1 carries launch sounds only, so
- * the tweets are appended without a channel reset (resetting would cut
- * a launch whoosh that is still decaying).  Each tweet falls
- * 1100 -> ~860 Hz in 5 cs; the second restarts at 1100, which makes it
- * a distinct chirp.  The 1100 Hz start sits just inside the engine's
- * 100..1200 Hz window (top frequency is firmware-fixed). */
+/* Original fire-fail "tweet" removed. */
 void sfx_fire_fail(void)
 {
-    neoQueueSound(1, 1100, 5, -60);
-    neoQueueSound(1, 1100, 5, -60);
 }
 
-/* Detonation: a low square rumble, alternating channels 2/3 so two
- * overlapping explosions do not cut each other off.  The extended
- * queue (fn 7, noise + volume) is silently ignored by this emulator
- * build (verified: no queue entry, no DERROR), so the burst uses the
- * proven fn 4 path; a low tone reads as a rumble. */
+/* Detonation: a longer low rumble, closer to the reference explosion
+ * sample (~1.2s of decaying boom).  Built as a few descending square
+ * segments on alternating channels 2/3 so overlapping explosions do
+ * not cut each other off.  fn 4 only (fn 7 noise is ignored on this
+ * emulator build). */
 void sfx_detonation(void)
 {
-    neoQueueSound((uint8_t)(2 + (explToggle & 1)), 110, 12, 0);
+    uint8_t ch = (uint8_t)(2 + (explToggle & 1));
+    neoQueueSound(ch, 220, 10, -12);
+    neoQueueSound(ch, 140, 12, -6);
+    neoQueueSound(ch, 100, 16, 0);
     explToggle ^= 1;
 }
 
-/* City or base destruction: the built-in long explosion (verified on
- * this firmware). */
+/* Original impact/game-over sounds removed. */
 void sfx_impact(void)
 {
-    neoPlaySound(3, MC_SFX_EXPL_LONG);
 }
 
-/* Wave start: three rising square notes on the UI channel. */
 void sfx_wave_start(void)
 {
-    neoQueueSound(3, 200, 8, 0);
-    neoQueueSound(3, 400, 8, 0);
-    neoQueueSound(3, 800, 12, 0);
+    uint8_t i;
+    for (i = 0; i < 4; ++i) {
+        neoQueueSound(1, 1100, 10, -80);
+        neoQueueSound(1, 900, 10, -60);
+        neoQueueSound(1, 700, 10, -40);
+        neoQueueSound(1, 500, 10, -20);
+    }
 }
 
-/* Game over: three falling notes. */
 void sfx_game_over(void)
 {
-    neoQueueSound(3, 800, 10, 0);
-    neoQueueSound(3, 400, 10, 0);
-    neoQueueSound(3, 200, 16, 0);
+}
+
+/* Jet/saucer warble: shares ch 0 with the smart bomb.  Smart bomb has
+ * priority (original arcade behavior) - when a smart bomb is alive the
+ * flyer does not queue.  Called once per sim tick. */
+void sfx_flyer_tick(uint8_t anyAlive, uint8_t smartBombAlive)
+{
+    if (!anyAlive) {
+        flyerFlip = 0;
+        return;
+    }
+    if (smartBombAlive) {
+        return;
+    }
+    if (neoSoundStatus(0) != 0) {
+        return;
+    }
+    if ((flyerFlip & 1) == 0) {
+        neoQueueSound(0, 420, 6, 0);
+        neoQueueSound(0, 760, 6, 0);
+    } else {
+        neoQueueSound(0, 760, 6, 0);
+        neoQueueSound(0, 420, 6, 0);
+    }
+    flyerFlip ^= 1;
+}
+
+/* Smart bomb warble: active while any smart bomb (enemy kind 1/2) is
+ * alive.  Called once per sim tick; queues on ch 0 when free.  Normal
+ * enemy fall whistles reset/queue ch 0 on spawn, so they may briefly
+ * interrupt this - acceptable, and the warble resumes next tick.
+ * The reference smart_bomb sample is a faster, more frantic warble. */
+void sfx_smart_bomb_tick(uint8_t anyAlive)
+{
+    if (!anyAlive) {
+        smartFlip = 0;
+        return;
+    }
+    if (neoSoundStatus(0) != 0) {
+        return;
+    }
+    if ((smartFlip & 1) == 0) {
+        neoQueueSound(0, 600, 4, 30);
+        neoQueueSound(0, 1000, 4, -30);
+    } else {
+        neoQueueSound(0, 1000, 4, -30);
+        neoQueueSound(0, 600, 4, 30);
+    }
+    smartFlip ^= 1;
 }

@@ -733,8 +733,12 @@ static void spawn_enemy(void)
             tx = (t < 6) ? g_cityX[t] : 160;
             entities_spawn_enemy_at(i, kind, t, tx,
                                     (int16_t)(rand() % 320), -6);
-            sfx_enemy_fall((uint16_t)((GROUND_Y + 6) * 1024u /
-                                      (uint16_t)g_enemies[i].vy));
+            if (kind == 0) {
+                sfx_enemy_fall((uint16_t)((GROUND_Y + 6) * 1024u /
+                                          (uint16_t)g_enemies[i].vy));
+            }
+            /* Smart bombs (kind 1/2) get the continuous warble from
+             * sfx_smart_bomb_tick() instead of the normal fall whistle. */
             g_waveSpawned += 1;
             found = 1;
         }
@@ -1416,6 +1420,18 @@ void entities_update_enemies(void)
 
         }
     }
+
+    /* Keep the smart-bomb warble active while any smart bomb lives. */
+    {
+        uint8_t anySmart = 0;
+        for (i = 0; i < MAX_ENEMIES; ++i) {
+            if (g_enemies[i].alive && g_enemies[i].kind != 0) {
+                anySmart = 1;
+                break;
+            }
+        }
+        sfx_smart_bomb_tick(anySmart);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1662,6 +1678,19 @@ void entities_update_flyers(void)
         neoSpriteSet((uint8_t)(1 + i), f->x, f->y,
                      (uint8_t)((i == FLYER_JET) ? IMG_JET : IMG_SAUCER),
                      f->dir, NEO_ANCHOR_C);
+    }
+    {
+        uint8_t anyFlyer = (uint8_t)(g_flyers[FLYER_JET].alive ||
+                                     g_flyers[FLYER_SAUCER].alive);
+        uint8_t anySmart = 0;
+        uint8_t i2;
+        for (i2 = 0; i2 < MAX_ENEMIES; ++i2) {
+            if (g_enemies[i2].alive && g_enemies[i2].kind != 0) {
+                anySmart = 1;
+                break;
+            }
+        }
+        sfx_flyer_tick(anyFlyer, anySmart);
     }
 }
 
