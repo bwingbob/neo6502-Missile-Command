@@ -250,10 +250,12 @@ void entities_fire_abm(void)
                 g_ammoBase -= 1;
                 g_statusDirty = 1;
                 if (g_ammoBase == 0) {
-                    if (g_ammoReserve >= 10) {
-                        g_ammoBase = 10;
-                        g_ammoReserve = (uint8_t)(g_ammoReserve - 10);
-                    }
+                    /* Atari 8-bit: the next 6 load as the pad empties. */
+                    uint8_t load = (g_ammoReserve >= AMMO_BASE)
+                                       ? AMMO_BASE : g_ammoReserve;
+
+                    g_ammoBase = load;
+                    g_ammoReserve = (uint8_t)(g_ammoReserve - load);
                 }
                 found = 1;
                 sfx_abm_launch();   /* the launch whoosh */
@@ -1088,14 +1090,14 @@ static void destroy_city(uint8_t n)
     render_refresh_cities();
 }
 
-/* .bsc Hit.Base (lines 1415-1424). */
+/* .bsc Hit.Base (lines 1415-1424), retuned to the Atari 8-bit model:
+ * the missiles loaded in the launcher are lost, and the replacements
+ * load when the base is restored (the 15 cs restore window is also the
+ * "unable to fire while loading" delay; the fire gate is the empty
+ * pad). */
 static void hit_base(void)
 {
     g_ammoBase = 0;
-    if (g_ammoReserve >= 10) {
-        g_ammoBase = 10;
-        g_ammoReserve = (uint8_t)(g_ammoReserve - 10);
-    }
     g_statusDirty = 1;
     g_baseHitTimer = 15;
     render_draw_base(1);
@@ -1974,6 +1976,13 @@ void entities_update_explosions(void)
     if (g_baseHitTimer > 0) {
         g_baseHitTimer -= 1;
         if (g_baseHitTimer == 0) {
+            /* Base restored: the replacement ABMs load now. */
+            uint8_t load = (g_ammoReserve >= AMMO_BASE)
+                               ? AMMO_BASE : g_ammoReserve;
+
+            g_ammoBase = load;
+            g_ammoReserve = (uint8_t)(g_ammoReserve - load);
+            g_statusDirty = 1;
             render_draw_base(0);
         }
     }

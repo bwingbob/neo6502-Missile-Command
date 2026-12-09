@@ -123,7 +123,7 @@ int main(void)
             alive += 1;
         }
     }
-    bonus = 750;                    /* (10+20)*5 + 6*100, x1: asserted value */
+    bonus = 750;                    /* (6+24)*5 + 6*100, x1: asserted value */
     w2 = g_wave;
     sc2 = g_score;
     amb2 = g_ammoBase;

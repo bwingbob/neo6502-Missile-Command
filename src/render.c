@@ -319,7 +319,11 @@ void render_draw_aim(void)
 {
     uint8_t img = 0x80;
 
-    if ((neoGetTimer32() / 20) & 1) {
+    if ((g_ammoBase + g_ammoReserve) <= AMMO_BASE) {
+        /* Atari 8-bit: on the last batch the cursor's empty centre
+         * turns solid as the low-ammo warning (and stops blinking). */
+        img = 0x81;
+    } else if ((neoGetTimer32() / 20) & 1) {
         img = 0x81;
     }
     if (img != g_aim.drawnImg || g_aim.x != g_aim.drawnX ||

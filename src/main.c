@@ -133,8 +133,8 @@ static void game_start_wave(void)
         m = 6;
     }
     g_multiplier = m;
-    g_ammoBase = 10;
-    g_ammoReserve = 20;
+    g_ammoBase = AMMO_BASE;
+    g_ammoReserve = AMMO_RESERVE;
     g_aim.x = 160;
     g_aim.y = 110;
     g_aim.rx = 0;

@@ -60,8 +60,11 @@
 /*     19, $587c; UpdateExplosions runs 5 sets of 4, $5461)             */
 /* ------------------------------------------------------------------ */
 
-#define AMMO_BASE       10
-#define AMMO_RESERVE    20
+/* Launcher ammo (Atari 8-bit model): 30 ABMs per wave, 6 loaded in the
+ * launch pad at a time; when the loaded 6 are gone the next 6 load
+ * (sources: 5200 manual, retrogames.biz, GameFAQs A800 FAQ). */
+#define AMMO_BASE       6
+#define AMMO_RESERVE    24
 #define MAX_ENEMIES     8       /* arcade: 8 ICBM/bomb slots, shared    */
 #define ABM_SLOTS       8       /* arcade: 8 in-flight ABM slots        */
 #define EXP_SLOTS       20      /* arcade value; the .bsc used 10 (a
