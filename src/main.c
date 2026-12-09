@@ -211,6 +211,13 @@ static void game_start_wave(void)
 
 static void game_start(void)
 {
+    /* Seed the spawn RNG from the 100 Hz clock at the moment the game
+     * starts: the boot-to-keypress (and, on replay, the game-over-press)
+     * timing differs every run, so spawns vary from game to game.
+     * Without this, cc65's rand() replays the same fixed sequence every
+     * session.  game_start() runs for the first game and every replay. */
+    srand((unsigned)neoGetTimer32());
+
     /* .bsc lines 763-772. */
     g_score = 0;
     g_wave = 1;
