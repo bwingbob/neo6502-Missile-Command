@@ -173,11 +173,12 @@ extern uint8_t   g_colorBand;
 extern uint8_t   g_colorCity;
 extern uint8_t   g_colorTrail;
 extern uint8_t   g_colorAbm;
+extern uint16_t  g_icbmSpawned;
+extern uint16_t  g_smartSpawned;
 extern uint16_t  g_waveSpawned;
 extern uint16_t  g_waveResolved;
 extern uint16_t  g_waveSplitSpawned;
 extern uint8_t   g_waveMirvSplit;
-extern uint32_t  g_nextSpawn;
 extern uint8_t   g_enemyN;         /* .bsc enemy.n                          */
 extern uint8_t   g_abmActive;
 extern uint8_t   g_expActive;

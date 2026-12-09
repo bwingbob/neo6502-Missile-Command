@@ -708,53 +708,148 @@ uint8_t entities_pick_target(void)
     return entities_pick_rnd_bit(live);
 }
 
-/* .bsc Spawn.Enemy (lines 1025-1094): the rand-driven choices (spawn x,
- * kind of smart waves) are not parity-compared; the target now comes
- * from the arcade's SetIcbmTarget logic (see above). */
-static void spawn_enemy(void)
+/* Create one attack (ICBM or smart bomb): first free slot, arcade
+ * SetIcbmTarget target logic, random X with the arcade's no-duplicate
+ * start rule ($56f3-$5703).  Returns 1 on success, 0 when no slot. */
+static uint8_t create_attack(uint8_t kind)
 {
-    uint16_t total = (uint16_t)(g_waveToSpawn + g_smartToSpawn);
     uint8_t i;
-    uint8_t found = 0;
+    uint8_t j;
+    uint8_t dup;
+    uint8_t t;
+    int16_t tx;
+    int16_t x;
 
-    if (g_waveSpawned >= total) {
+    for (i = 0; i < MAX_ENEMIES; ++i) {
+        if (g_enemies[i].alive != 0) {
+            continue;
+        }
+        x = (int16_t)(rand() % 320);
+        dup = 1;
+        while (dup != 0) {
+            dup = 0;
+            for (j = 0; j < MAX_ENEMIES; ++j) {
+                if (g_enemies[j].alive != 0 && g_enemies[j].sx == x) {
+                    dup = 1;
+                    break;
+                }
+            }
+            if (dup != 0) {
+                x = (int16_t)(rand() % 320);
+            }
+        }
+        t = entities_pick_target();
+        tx = (t < 6) ? g_cityX[t] : 160;
+        entities_spawn_enemy_at(i, kind, t, tx, x, -6);
+        if (kind == 0) {
+            sfx_enemy_fall((uint16_t)((GROUND_Y + 6) * 1024u /
+                                      (uint16_t)g_enemies[i].vy));
+        }
+        /* Smart bombs get the continuous warble from
+         * sfx_smart_bomb_tick() instead of the normal fall whistle. */
+        g_waveSpawned += 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* Arcade LaunchAttacks ($55fb-$56e1): launches are paced by a height
+ * gate, not a fixed timer - nothing launches while the topmost live
+ * missile is above the gate line max(180, 202 - 2*wave) (arcade y-up;
+ * ours is y-down: 216 - limit).  Low waves trickle, fast waves launch
+ * sooner, and the rhythm varies with how each game's missiles fall.
+ * Congestion caps ($5613/$5626/$5685) throttle the launch; while both
+ * types are pending each launch rolls the arcade's 25% smart-bomb dice
+ * ($5661) under its in-flight caps (3 bombs, 5 total live). */
+static void spawn_attacks(void)
+{
+    uint16_t icbmsLeft = (uint16_t)(g_waveToSpawn - g_icbmSpawned);
+    uint16_t bombsLeft = (uint16_t)(g_smartToSpawn - g_smartSpawned);
+    uint8_t liveIcbms = 0;
+    uint8_t liveBombs = 0;
+    uint8_t liveAll;
+    uint8_t topmost = SCREEN_H;
+    uint8_t i;
+    uint8_t kind;
+    int16_t burst;
+
+    if (icbmsLeft == 0 && bombsLeft == 0) {
         return;
     }
-    for (i = 0; i < MAX_ENEMIES; ++i) {
-        if (found == 0 && g_enemies[i].alive == 0) {
-            uint8_t kind;
-            uint8_t t;
-            int16_t tx;
 
-            if (g_waveSpawned < g_waveToSpawn) {
-                kind = 0;
+    for (i = 0; i < MAX_ENEMIES; ++i) {
+        if (g_enemies[i].alive != 0) {
+            if (g_enemies[i].kind == 0) {
+                liveIcbms += 1;
             } else {
-                /* Arcade parity: the only special incoming type is the
-                 * smart bomb (sprite marker, dodges, no trail).  The
-                 * .bsc-era blue-trail "cruise" kind 1 is removed -
-                 * verified against the arcade ROM (DrawMslTrail $66f7
-                 * uses one incoming colour for slots 8-15; bombs draw
-                 * via DrawSmartBomb with no trail). */
-                kind = 2;
+                liveBombs += 1;
             }
-            t = entities_pick_target();
-            tx = (t < 6) ? g_cityX[t] : 160;
-            entities_spawn_enemy_at(i, kind, t, tx,
-                                    (int16_t)(rand() % 320), -6);
-            if (kind == 0) {
-                sfx_enemy_fall((uint16_t)((GROUND_Y + 6) * 1024u /
-                                          (uint16_t)g_enemies[i].vy));
+            if (g_enemies[i].y < topmost) {
+                topmost = g_enemies[i].y;
             }
-            /* Smart bombs (kind 1/2) get the continuous warble from
-             * sfx_smart_bomb_tick() instead of the normal fall whistle. */
-            g_waveSpawned += 1;
-            found = 1;
         }
     }
-    if (g_wave < 10) {
-        g_nextSpawn = neoGetTimer32() + (uint32_t)(58 - g_wave * 3);
+    liveAll = (uint8_t)(liveIcbms + liveBombs);
+
+    /* Height gate ($5601). */
+    {
+        int16_t limit = (int16_t)(202 - 2 * g_wave);
+
+        if (limit < 180) {
+            limit = 180;
+        }
+        if (liveAll > 0 && (int16_t)topmost < (int16_t)(216 - limit)) {
+            return;
+        }
+    }
+
+    /* Congestion: the attack budget ($5613), its ABM-side reduction
+     * ($5626), and the LaunchIcbms capacity ($5685), capped 4. */
+    burst = (int16_t)(7 - liveIcbms - liveBombs - g_expActive);
+    {
+        int16_t abmSide = (int16_t)(burst + 12 - g_abmActive - g_expActive);
+        int16_t cap = (int16_t)(8 - 2 * liveBombs - liveIcbms);
+
+        if (abmSide < burst) {
+            burst = abmSide;
+        }
+        if (cap < burst) {
+            burst = cap;
+        }
+        if (burst > 4) {
+            burst = 4;
+        }
+    }
+    if (burst > (int16_t)(8 - liveAll)) {
+        burst = (int16_t)(8 - liveAll);
+    }
+    if (burst <= 0) {
+        return;
+    }
+
+    /* One launch per gate opening (the arcade's budget mechanism
+     * settles to a single create; the gate then closes until the new
+     * missile falls below the line).  $5653: with smart bombs still
+     * pending and 5 missiles live, launch nothing at all. */
+    if (liveAll >= 5 && bombsLeft > 0) {
+        return;
+    }
+
+    /* Dice ($5661): 25% smart bomb while both types are pending. */
+    if (bombsLeft > 0 && icbmsLeft > 0 && liveBombs < 3 &&
+        (rand() & 3) == 0) {
+        kind = 2;
+    } else if (icbmsLeft > 0) {
+        kind = 0;
     } else {
-        g_nextSpawn = neoGetTimer32() + 20;
+        kind = 2;
+    }
+    if (create_attack(kind) != 0) {
+        if (kind == 0) {
+            g_icbmSpawned += 1;
+        } else {
+            g_smartSpawned += 1;
+        }
     }
 }
 
@@ -1293,9 +1388,7 @@ void entities_update_enemies(void)
         }
     }
 
-    if (neoGetTimer32() >= g_nextSpawn) {
-        spawn_enemy();
-    }
+    spawn_attacks();
 
     /* Half the slots per frame; last(i) keeps the missed ticks.  Movement
      * is deliberately NOT gated by sim.end (.bsc lines 1268-1271). */
