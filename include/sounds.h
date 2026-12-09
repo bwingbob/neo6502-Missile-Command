@@ -16,5 +16,7 @@ void sfx_game_over(void);       /* falling game-over jingle           */
 void sfx_flyer_tick(uint8_t anyAlive, uint8_t smartBombAlive); /* jet/saucer warble (smart bomb has priority) */
 void sfx_smart_bomb_tick(uint8_t anyAlive); /* smart bomb warble while alive */
 void sfx_free_city(void);       /* bonus-city fanfare (between waves) */
+void sfx_tally_abm(void);       /* end-of-wave ABM count blip */
+void sfx_tally_city(void);      /* end-of-wave saved-city blip */
 
 #endif /* SOUNDS_H */

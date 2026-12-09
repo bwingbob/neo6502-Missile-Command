@@ -109,6 +109,25 @@ void sfx_free_city(void)
     neoQueueSound(1, 1047, 24, 0);
 }
 
+/* End-of-wave tally blips, approximating the dedicated captures:
+ * - abmcount.mp3 (gfx_src/samples/abmcount.wav): a high ~3.4kHz click
+ *   decaying through a low ~400-650Hz thump, ticks every ~0.12s.
+ * - citycount.mp3 (gfx_src/samples/citycount.wav): a bell-like strike,
+ *   ~500Hz body with a quiet ~4.7kHz ring tail.
+ * The engine tops out at 1200 Hz, so each blip is a click + thump pair
+ * on ch 3 (free between waves). */
+void sfx_tally_abm(void)
+{
+    neoQueueSound(3, 1200, 2, -300);    /* the click        */
+    neoQueueSound(3, 420, 6, -40);      /* decaying thump   */
+}
+
+void sfx_tally_city(void)
+{
+    neoQueueSound(3, 500, 6, -40);      /* strike           */
+    neoQueueSound(3, 1100, 2, 0);       /* ring tail        */
+}
+
 /* Jet/saucer warble: shares ch 0 with the smart bomb.  Smart bomb has
  * priority (original arcade behavior) - when a smart bomb is alive the
  * flyer does not queue.  Called once per sim tick. */

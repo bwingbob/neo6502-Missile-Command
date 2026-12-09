@@ -13,6 +13,7 @@
 
 #include "ui.h"
 #include "render.h"
+#include "sounds.h"
 #include "input.h"
 
 /* Centered console text: the console is 53 columns wide, so each row is
@@ -32,6 +33,15 @@ static void center_row(uint8_t y, const char *text)
     }
     neoSetCursor((uint8_t)((CONSOLE_COLS - len) / 2), y);
     printf("%s", text);
+}
+
+/* Pause for n centiseconds (the tally loops pace with the timer). */
+static void wait_cs(uint16_t cs)
+{
+    uint32_t until = neoGetTimer32() + cs;
+
+    while (neoGetTimer32() < until) {
+    }
 }
 
 /* .bsc Show.Title (lines 665-701): the attract screen; fire or click
@@ -100,11 +110,39 @@ void ui_show_wave_intro(void)
     }
 }
 
-/* .bsc Show.Wave.Bonus (lines 719-735): the wave-clear summary for 180 cs. */
+/* End-of-wave award tally, mirroring the original 8-bit sequence
+ * (reference capture gfx_src/atari000.wav 28.6-29.5s; dedicated blip
+ * samples in gfx_src/samples/abmcount.wav and citycount.wav): each
+ * unused ABM is counted onto the screen one at a time (blip each, 0.1s
+ * spacing), then each saved city is placed one at a time (blip each,
+ * 0.3s spacing), then the bonus and score totals appear.  Icons are
+ * drawn with the wave's ABM/city scheme colours. */
+static void draw_abm_icon(int16_t x, int16_t y)
+{
+    neoGfxColour(g_colorAbm);
+    neoGfxSolid(1);
+    neoDrawRect(x, y + 3, x + 2, y + 8);    /* body */
+    neoDrawRect(x + 1, y, x + 1, y + 2);    /* tip  */
+}
+
+static void draw_city_icon(int16_t x, int16_t y)
+{
+    neoGfxColour(g_colorCity);
+    neoGfxSolid(1);
+    neoDrawRect(x, y + 8, x + 13, y + 9);   /* roof mass  */
+    neoDrawRect(x + 1, y + 4, x + 2, y + 7);
+    neoDrawRect(x + 5, y, x + 6, y + 7);    /* tall tower */
+    neoDrawRect(x + 9, y + 6, x + 10, y + 7);
+}
+
+/* .bsc Show.Wave.Bonus (lines 719-735), redesigned as the animated
+ * award tally (see the block comment above). */
 void ui_show_wave_bonus(uint16_t pts, uint8_t alive)
 {
-    uint32_t t = neoGetTimer32() + 180;
     uint8_t text = render_text_colour();
+    uint8_t abms = (uint8_t)(g_ammoBase + g_ammoReserve);
+    uint8_t k;
+    int16_t x0;
     char buf[32];
 
     neoSpriteHide(0);   /* hide crosshair during bonus screen */
@@ -113,15 +151,35 @@ void ui_show_wave_bonus(uint16_t pts, uint8_t alive)
     neoSetTextColour(text, g_colorBg);
     render_draw_background();
     sprintf(buf, "WAVE %u CLEARED", (unsigned)g_wave);
-    center_row(9, buf);
-    sprintf(buf, "CITIES SAVED %u", (unsigned)alive);
-    center_row(11, buf);
-    sprintf(buf, "BONUS %u", (unsigned)pts);
-    center_row(13, buf);
-    sprintf(buf, "SCORE %ld", (long)g_score);
-    center_row(15, buf);
-    while (neoGetTimer32() < t) {
+    center_row(8, buf);
+
+    /* 1. Unused ABMs: one icon per 10 cs, blip each (reference 0.1s). */
+    center_row(11, "UNUSED ABMS");
+    x0 = (int16_t)(160 - (int16_t)abms * 4);
+    for (k = 0; k < abms; ++k) {
+        draw_abm_icon((int16_t)(x0 + k * 8), 102);
+        sfx_tally_abm();
+        wait_cs(10);
     }
+
+    /* Breather between the ABM and city groups (reference ~0.3s). */
+    wait_cs(30);
+
+    /* 2. Saved cities: one icon per 30 cs, blip each (reference 0.3s). */
+    center_row(15, "SAVED CITIES");
+    x0 = (int16_t)(160 - (int16_t)alive * 12);
+    for (k = 0; k < alive; ++k) {
+        draw_city_icon((int16_t)(x0 + k * 24), 136);
+        sfx_tally_city();
+        wait_cs(30);
+    }
+
+    /* 3. Totals. */
+    sprintf(buf, "BONUS %u", (unsigned)pts);
+    center_row(20, buf);
+    sprintf(buf, "SCORE %ld", (long)g_score);
+    center_row(22, buf);
+    wait_cs(90);
 }
 
 /* .bsc Show.Game.Over (lines 737-758), redesigned after playtest: the
