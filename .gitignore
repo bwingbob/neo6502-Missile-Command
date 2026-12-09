@@ -25,6 +25,9 @@ storage/HIGS
 # C port runtime profile output (MC_PROFILE builds)
 storage/PROFILE.DAT
 
+# Harness runtime result logs
+storage/PRESULT.TXT
+
 # Reference audio/video extracts (local)
 gfx_src/*.wav
 gfx_src/samples/
