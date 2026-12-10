@@ -227,12 +227,13 @@ void render_draw_base(uint8_t damaged)
     if (damaged == 0) {
         /* The launcher mound: a 32x32 bank image ($C0 + the loaded
          * count), one variant per dot count with the ammo pyramid
-         * baked in.  Fixed colours (light-grey dome, yellow dots) that
-         * read on every wave scheme's band.  Drawn through the image
-         * path in render_draw_ammo_dots (neoDrawImage writes the
-         * framebuffer directly and is verified working);
-         * scenery_patch_city keeps the blit cache in sync so scenery
-         * restores repaint the mound. */
+         * baked in.  Dome pixels ride palette 13 and dot pixels
+         * palette 8, re-pointed to the wave's band / city colours at
+         * each wave start.  Drawn through the image path (verified
+         * working); scenery_patch_city below keeps the blit cache in
+         * sync so scenery restores repaint the mound. */
+        neoGfxSolid(0);
+        neoDrawImage(146, 188, (uint8_t)(0xC0 + g_ammoBase));
     } else {
         /* Damaged battery: a low rubble mound.  The capture never shows
          * a destroyed launcher, so this is an interpretation in the
@@ -247,6 +248,26 @@ void render_draw_base(uint8_t damaged)
         neoDrawRect(159, 202, 160, 203);
     }
     scenery_patch_city(144);        /* .bsc: if blit.valid then Blit.Cache.Patch */
+}
+
+/* The mound is draw-layer pixels now (it used to ride the sprite
+ * plane, above every trail), so a trail segment crossing it paints
+ * over the dome art - and trails persist, so the pixels would sit
+ * there until the next mound redraw.  Call this after any draw whose
+ * bounding box may have touched the mound image (146..177 x 188..219);
+ * it repaints the art over the intruding pixels.  Cheap: four
+ * compares, and the 32x32 image draw only when actually crossed. */
+void render_mound_repaint(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
+{
+    if (g_baseDamaged != 0) {
+        return;                     /* rubble art has no dome to guard */
+    }
+    if (x1 > 177 || x2 < 146 || y1 > 219 || y2 < 188) {
+        return;
+    }
+    neoGfxSolid(0);
+    neoDrawImage(146, 188, (uint8_t)(0xC0 + g_ammoBase));
+    scenery_patch_city(144);
 }
 
 /* ------------------------------------------------------------------ */
@@ -302,9 +323,7 @@ void render_draw_ammo_dots(void)
     /* The launcher mound: redraw the image for the current loaded
      * count (the pyramid is baked into the art), then re-sync the
      * blit cache so scenery restores repaint the mound. */
-    neoGfxSolid(0);
-    neoDrawImage(146, 188, (uint8_t)(0xC0 + g_ammoBase));
-    scenery_patch_city(144);
+    render_draw_base(0);
     /* The LOW warning: pixel glyphs below the launcher - erase the old
      * one first, then draw it when the last batch (6) is all that
      * remains. */
@@ -600,5 +619,8 @@ void render_redraw_dynamic(void)
                               g_explosions[i].radius, 14);
         }
     }
+    /* The ABM trails redraw from (160, 196) - inside the dome - so the
+     * mound art must go back on top. */
+    render_mound_repaint(0, 0, 319, 239);
     g_ammoDrawn = -1;
 }

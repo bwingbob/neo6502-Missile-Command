@@ -14,6 +14,7 @@ void render_draw_ridge(int16_t x1, int16_t x2); /* .bsc Draw.Ridge     */
 void render_draw_city(uint8_t i);  /* .bsc Draw.City                   */
 void render_refresh_cities(void);  /* .bsc Refresh.Cities              */
 void render_draw_base(uint8_t damaged); /* .bsc Draw.Base              */
+void render_mound_repaint(int16_t x1, int16_t y1, int16_t x2, int16_t y2);
 void render_draw_status(void);     /* .bsc Draw.Status                 */
 void render_draw_ammo_dots(void);  /* .bsc Draw.Ammo.Dots              */
 void render_draw_aim(void);        /* .bsc Draw.Aim                    */

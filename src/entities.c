@@ -465,6 +465,10 @@ void entities_update_abms(void)
                                 ix, iy, 3);
                         }
                     }
+                    /* ABMs launch from the mound itself: the trail's
+                     * first segments cross the dome art. */
+                    render_mound_repaint(g_abms[i].drawnX,
+                                         g_abms[i].drawnY, ix, iy);
                     g_abms[i].drawnX = ix;
                     g_abms[i].drawnY = iy;
                 }
@@ -1510,6 +1514,10 @@ void entities_update_enemies(void)
                             }
                         }
                     }
+                    /* The mound is draw-layer pixels now; a trail
+                     * crossing it would scar the dome art. */
+                    render_mound_repaint(g_enemies[i].drawnX,
+                                         g_enemies[i].drawnY, ix, iy);
                     g_enemies[i].drawnX = ix;
                     g_enemies[i].drawnY = iy;
                 }
