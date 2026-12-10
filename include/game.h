@@ -196,6 +196,7 @@ extern int16_t   g_expNew;              /* .bsc exp.new (-1 = none)        */
 extern uint32_t  g_expSerial;           /* .bsc exp.serial                 */
 extern uint8_t   g_expCursor;           /* blast round-robin cursor        */
 extern uint16_t  g_overloadCount;       /* .bsc profile.overload.count     */
+extern uint8_t   g_lowWarned;           /* last-batch warning fired        */
 
 /* Flying jet and saucer (Phase 11 enhancement, beyond .bsc parity; the
  * .bsc game has none).  Each crosses the sky once per wave at a fixed

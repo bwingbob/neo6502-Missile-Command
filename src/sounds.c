@@ -176,3 +176,12 @@ void sfx_smart_bomb_tick(uint8_t anyAlive)
     }
     smartFlip ^= 1;
 }
+
+/* Low-ammo warning (the 8-bit's last-batch alert): a short two-tone
+ * descending honk on ch 2, played once when the last batch (6) is all
+ * that remains. */
+void sfx_low_ammo(void)
+{
+    neoQueueSound(2, 1000, 4, -120);
+    neoQueueSound(2, 640, 8, -60);
+}

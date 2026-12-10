@@ -257,6 +257,12 @@ void entities_fire_abm(void)
                     g_ammoBase = load;
                     g_ammoReserve = (uint8_t)(g_ammoReserve - load);
                 }
+                if (g_lowWarned == 0 &&
+                    (uint8_t)(g_ammoBase + g_ammoReserve) <= AMMO_BASE) {
+                    /* The last batch: low-ammo warning (once). */
+                    g_lowWarned = 1;
+                    sfx_low_ammo();
+                }
                 found = 1;
                 sfx_abm_launch();   /* the launch whoosh */
             }
@@ -1100,6 +1106,11 @@ static void hit_base(void)
     g_ammoBase = 0;
     g_statusDirty = 1;
     g_baseHitTimer = 15;
+    if (g_lowWarned == 0 &&
+        (uint8_t)(g_ammoBase + g_ammoReserve) <= AMMO_BASE) {
+        g_lowWarned = 1;
+        sfx_low_ammo();
+    }
     render_draw_base(1);
 }
 

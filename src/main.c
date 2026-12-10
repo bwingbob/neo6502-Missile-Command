@@ -227,6 +227,7 @@ static void game_start(void)
     g_gameOver = 0;
     g_fireWas = 0;
     g_cityStartNewGame = 1;
+    g_lowWarned = 0;
     sounds_reset();
     entities_flyers_reset();        /* hide the jet/saucer sprites */
     game_start_wave();

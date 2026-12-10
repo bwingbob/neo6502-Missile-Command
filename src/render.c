@@ -99,6 +99,22 @@ void render_apply_wave_colors(void)
     g_colorBg   = bgTab[idx];
     g_colorTrail = trailTab[idx];
     g_colorAbm = abmTab[idx];
+
+    /* The launcher mound's image pixels use palette indices 13 (dome)
+     * and 8 (dots) - free entries nothing else draws with.  The image
+     * path writes the framebuffer low nibble, whose colour is looked
+     * up at display time, so re-pointing these two entries recolours
+     * the mound with the wave's band / city colours. */
+    {
+        uint8_t r;
+        uint8_t g;
+        uint8_t b;
+
+        neoGetPalette(g_colorBand, &r, &g, &b);
+        neoSetPalette(13, r, g, b);
+        neoGetPalette(g_colorCity, &r, &g, &b);
+        neoSetPalette(8, r, g, b);
+    }
 }
 
 /* Readable console ink for the current background: black on light
@@ -209,53 +225,14 @@ void render_draw_base(uint8_t damaged)
 {
     g_baseDamaged = damaged;
     if (damaged == 0) {
-        neoGfxColour(BAND_BLUE);                    /* the dome      */
-        neoGfxSolid(1);
-        neoDrawRect(154, 196, 159, 197);
-        neoDrawRect(162, 196, 167, 197);
-        neoDrawRect(152, 198, 159, 199);
-        neoDrawRect(162, 198, 169, 199);
-        neoDrawRect(150, 200, 153, 201);
-        neoDrawRect(156, 200, 157, 201);
-        neoDrawRect(160, 200, 161, 201);
-        neoDrawRect(164, 200, 167, 201);
-        neoDrawRect(148, 202, 153, 203);
-        neoDrawRect(156, 202, 165, 203);
-        neoDrawRect(168, 202, 175, 203);
-        neoDrawRect(146, 204, 147, 205);
-        neoDrawRect(150, 204, 153, 205);
-        neoDrawRect(156, 204, 159, 205);
-        neoDrawRect(162, 204, 165, 205);
-        neoDrawRect(168, 204, 171, 205);
-        neoDrawRect(174, 204, 175, 205);
-        neoGfxColour(CITY_GREEN);                   /* tip + tubes   */
-        neoDrawRect(160, 194, 161, 199);
-        neoDrawRect(154, 200, 155, 201);
-        neoDrawRect(158, 200, 159, 201);
-        neoDrawRect(162, 200, 163, 201);
-        neoDrawRect(154, 202, 155, 203);
-        neoDrawRect(166, 202, 167, 203);
-        neoDrawRect(148, 204, 149, 205);
-        neoDrawRect(154, 204, 155, 205);
-        neoDrawRect(160, 204, 161, 205);
-        neoDrawRect(166, 204, 167, 205);
-        neoDrawRect(172, 204, 173, 205);
-        neoDrawRect(150, 206, 151, 207);            /* band top tubes */
-        neoDrawRect(155, 206, 156, 207);
-        neoDrawRect(159, 206, 160, 207);
-        neoDrawRect(163, 206, 164, 207);
-        neoDrawRect(167, 206, 168, 207);
-        neoDrawRect(171, 206, 172, 207);
-        neoDrawRect(175, 206, 176, 207);
-        neoDrawRect(150, 208, 151, 209);
-        neoDrawRect(161, 208, 162, 209);
-        neoDrawRect(172, 208, 173, 209);
-        neoDrawRect(148, 210, 149, 211);
-        neoDrawRect(152, 210, 153, 211);
-        neoDrawRect(160, 210, 161, 211);
-        neoDrawRect(164, 210, 165, 211);
-        neoDrawRect(172, 210, 173, 211);
-        neoDrawRect(176, 210, 177, 211);
+        /* The launcher mound: a 32x32 bank image ($C0 + the loaded
+         * count), one variant per dot count with the ammo pyramid
+         * baked in.  Fixed colours (light-grey dome, yellow dots) that
+         * read on every wave scheme's band.  Drawn through the image
+         * path in render_draw_ammo_dots (neoDrawImage writes the
+         * framebuffer directly and is verified working);
+         * scenery_patch_city keeps the blit cache in sync so scenery
+         * restores repaint the mound. */
     } else {
         /* Damaged battery: a low rubble mound.  The capture never shows
          * a destroyed launcher, so this is an interpretation in the
@@ -294,19 +271,46 @@ void render_draw_status(void)
     g_statusDirty = 0;
 }
 
-void render_draw_ammo_dots(void)
+/* "LOW" as 3x5 pixel glyphs (DrawPixel - the only draw call verified
+ * to reach the strip below the band), centred under the launcher at
+ * x 153-165, rows 213-217. */
+static const uint8_t lowGlyphs[3][16] = {
+    { 0, 0, 0, 1, 0, 2, 0, 3, 0, 4, 1, 4, 2, 4, 255, 255 },      /* L */
+    { 1, 0, 0, 1, 2, 1, 0, 2, 2, 2, 0, 3, 2, 3, 1, 4 },          /* O */
+    { 0, 0, 0, 1, 0, 2, 1, 2, 3, 0, 3, 1, 3, 2, 3, 3 }           /* W */
+};
+static const uint8_t lowGlyphX[3] = { 153, 157, 162 };
+
+static void draw_low_text(uint8_t colour)
 {
+    uint8_t g;
     uint8_t i;
 
-    neoGfxColour(g_colorBg);        /* clear below the band           */
-    neoGfxSolid(1);
-    neoDrawRect(144, 212, 176, 216);
-    if (g_ammoBase > 0) {
-        neoGfxColour(3);
-        neoGfxSolid(0);
-        for (i = 0; i < g_ammoBase; ++i) {
-            neoDrawPixel(146 + i * 3, 214);
+    neoGfxColour(colour);
+    for (g = 0; g < 3; ++g) {
+        for (i = 0; i < 16; i += 2) {
+            if (lowGlyphs[g][i] != 255) {
+                neoDrawPixel((int16_t)(lowGlyphX[g] + lowGlyphs[g][i]),
+                             (int16_t)(213 + lowGlyphs[g][i + 1]));
+            }
         }
+    }
+}
+
+void render_draw_ammo_dots(void)
+{
+    /* The launcher mound: redraw the image for the current loaded
+     * count (the pyramid is baked into the art), then re-sync the
+     * blit cache so scenery restores repaint the mound. */
+    neoGfxSolid(0);
+    neoDrawImage(146, 188, (uint8_t)(0xC0 + g_ammoBase));
+    scenery_patch_city(144);
+    /* The LOW warning: pixel glyphs below the launcher - erase the old
+     * one first, then draw it when the last batch (6) is all that
+     * remains. */
+    draw_low_text(g_colorBg);
+    if ((uint8_t)(g_ammoBase + g_ammoReserve) <= AMMO_BASE) {
+        draw_low_text(render_text_colour());
     }
     g_ammoDrawn = g_ammoBase;
 }

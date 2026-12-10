@@ -203,14 +203,56 @@ def build_16(path):
     p += rect_pts(7, 9, 8, 10, MAGENTA)         # point
     draw_16(d, 16, p)
 
+    # $91 - LOW ammo warning: dark plate with white "LOW" glyphs, drawn
+    # below the launcher when the last batch (6) is on the pad.  Fixed
+    # colours so it reads on every wave scheme.
+    p = rect_pts(2, 4, 13, 11, DKGREY)          # plate
+    p += rect_pts(4, 6, 4, 10, WHITE)           # L
+    p += rect_pts(4, 10, 6, 10, WHITE)
+    p += rect_pts(7, 6, 9, 6, WHITE)            # O
+    p += rect_pts(7, 10, 9, 10, WHITE)
+    p += rect_pts(7, 7, 7, 9, WHITE)
+    p += rect_pts(9, 7, 9, 9, WHITE)
+    p += rect_pts(11, 6, 11, 10, WHITE)         # W
+    p += rect_pts(13, 6, 13, 10, WHITE)
+    p += rect_pts(12, 8, 12, 10, WHITE)
+    draw_16(d, 17, p)
+
     im.save(path)
 
 
 def build_32(path):
-    # Blank 32x32 sheet: makeimg expects the file, but the game renders
-    # blasts as bitmap fills (render.c), not 32x32 sprites - this
-    # firmware build composites 32x32 sprites at the wrong size.
-    im, d, _ = new_sheet(32, 4)
+    # $C0-$C6 - launcher mound, one 32x32 variant per loaded-ABM count
+    # (0-6), drawn at (146, 188) so the dome lands on game rows 196-205.
+    # Dome pixels use palette 13, dot pixels palette 8 - both re-pointed
+    # to the wave's band / city colours at each wave start.
+    # Geometry recovered from the hand-edited art (symmetric about
+    # game x 161.5); cell coords here match the draw origin exactly
+    # (cell x = game x - 146, cell y = game y - 188).
+    dome = PALETTE[13]                          # lavender: palette 13,
+    dot = PALETTE[8]                            # black: palette 8
+    # Dome silhouette: one row per line, widening by 2 px per row,
+    # every row symmetric about x 161.5.
+    rows = [(157, 166, 196), (156, 167, 197), (155, 168, 198),
+            (154, 169, 199), (153, 170, 200), (152, 171, 201),
+            (151, 172, 202), (150, 173, 203), (149, 174, 204),
+            (148, 175, 205)]
+    # Pyramid dots (2x2) in fill order: game (x, y) top-left.  Bottom
+    # row, then middle row, then the peak - all centred on x 161.5.
+    dots = [(153, 203), (161, 203), (169, 203),
+            (157, 200), (165, 200), (161, 197)]
+
+    im, d, _ = new_sheet(32, 1)
+    for n in range(0, 7):
+        pts = []
+        for gx1, gx2, gy in rows:
+            pts += rect_pts(gx1 - 146, gy - 188, gx2 - 146, gy - 188,
+                            dome)
+        for k in range(0, n):
+            gx, gy = dots[k]
+            pts += rect_pts(gx - 146, gy - 188, gx - 146 + 1, gy - 188 + 1,
+                            dot)
+        draw_32(d, n, pts)
     im.save(path)
 
 

@@ -58,6 +58,7 @@ int16_t   g_expNew = -1;
 uint32_t  g_expSerial;
 uint8_t   g_expCursor;          /* blast round-robin cursor (all 20 slots) */
 uint16_t  g_overloadCount;
+uint8_t   g_lowWarned;
 
 /* MC_DEBUG event stream; written by entities.c, printed by harnesses. */
 char      g_dbgEvents[100];
