@@ -1150,6 +1150,11 @@ static void impact_enemy(uint8_t n)
     enemy_count_dec();
     clear_enemy_trail(n);
     g_waveResolved += 1;
+    /* Park BEFORE the city/base destruction: the crater redraw and its
+     * Blit.Cache.Patch must not see this sprite (the head rides sprite
+     * slot 3+n).  Park hides the sprite first, so the destroyed-city
+     * strip is captured clean. */
+    park_enemy(n);
     if (t < 6) {
         if (g_cityAlive[t]) {
             destroy_city((uint8_t)t);
@@ -1158,7 +1163,6 @@ static void impact_enemy(uint8_t n)
         hit_base();
     }
     entities_create_explosion(g_enemies[n].x, (int16_t)(GROUND_Y - 4));
-    park_enemy(n);
 }
 
 /* ------------------------------------------------------------------ */

@@ -101,6 +101,14 @@ void scenery_patch_city(int16_t x)
     blitArea[14] = NEO_PAGE_GRAPHICS;
     blitArea[16] = 320 & 0xFF;
     blitArea[17] = 320 >> 8;
+    /* Dst format LOW: write only the colour nibble, leaving the cache's
+     * high nibble (the sprite plane - sprites ride the high nibble of
+     * graphics memory) at its captured zero.  A whole-byte patch run
+     * while a smart-bomb head sprite overlapped the strip stored the
+     * sprite's pixels in the cache, and every later Restore.Scenery.
+     * Band (any ground blast's erase) repainted them - the parked bomb
+     * lingered over the city it had just killed. */
+    blitArea[18] = NEO_BLTFMT_LOW;
 
     scenery_blit_wait();
     NEO_SET8(0, 0);                             /* action: copy       */
