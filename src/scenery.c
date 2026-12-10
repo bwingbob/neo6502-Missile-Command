@@ -72,10 +72,17 @@ static void scenery_blit_simple(uint8_t sp, uint16_t sa, uint8_t dp,
 /* Blit.Cache.Patch (lines 1698-1724)                                   */
 /* ------------------------------------------------------------------ */
 
-/* Refresh the cached strip's city/base block (36x20 at video row 194)
- * from the framebuffer after a repaint, via the complex blit.  The
- * arcade city is 24 px wide (centre -12..+11) and the dome 30 px
- * (144..177), so one 36-wide patch covers either. */
+/* Refresh the cached strip's city/base block (36 wide, video rows
+ * 196-213) from the framebuffer after a repaint, via the complex blit.
+ * The arcade city is 24 px wide (centre -12..+11) and the dome 30 px
+ * (144..177), so one 36-wide patch covers either.
+ *
+ * The patch starts at row 196 on purpose: the dome's top row is 196
+ * and the city towers start at 198, so rows 194-195 carry no art -
+ * but ABM trails crossing just above the skyline do.  A patch that
+ * included them would bake trail pixels into the cache at every ammo
+ * change / city repaint, and Restore.Scenery.Band would repaint them
+ * forever (the "couple of pixels at the top of the launcher"). */
 void scenery_patch_city(int16_t x)
 {
     uint16_t srcAddr;
@@ -86,16 +93,16 @@ void scenery_patch_city(int16_t x)
     }
     memset(blitArea, 0, sizeof(blitArea));
 
-    srcAddr = (uint16_t)(62080u + x);           /* video row 194      */
+    srcAddr = (uint16_t)(62720u + x);           /* video row 196      */
     blitArea[0] = (uint8_t)(srcAddr & 0xFF);
     blitArea[1] = (uint8_t)(srcAddr >> 8);
     blitArea[2] = NEO_PAGE_VIDEO0;
     blitArea[4] = 320 & 0xFF;                   /* stride             */
     blitArea[5] = 320 >> 8;
-    blitArea[9] = 20;                           /* height             */
+    blitArea[9] = 18;                           /* height             */
     blitArea[10] = 36;                          /* width              */
 
-    dstAddr = (uint16_t)(0x4000u + 1280u + x);  /* cache row 194      */
+    dstAddr = (uint16_t)(0x4000u + 1920u + x);  /* cache row 196      */
     blitArea[12] = (uint8_t)(dstAddr & 0xFF);
     blitArea[13] = (uint8_t)(dstAddr >> 8);
     blitArea[14] = NEO_PAGE_GRAPHICS;
